@@ -45,19 +45,20 @@ class AdhanService : Service() {
         release()
         playing = true
         if (Prefs(this).soundMode != Prefs.SOUND_ADHAN) return tone()
-        val audio = AdhanAudio.of(prayer)
-        audio.file(this)?.let { return playFile(it) }
+        val voice = Prefs(this).voice
+        val audio = voice.of(prayer)
+        audio.file(this)?.let { return playFile(it, audio.boostMb) }
         // لم يُنزَّل بعد: ننزّله الآن بدل الاكتفاء بالنغمة
         val mine = ++request
         thread {
-            AdhanAudio.ensure(applicationContext)
+            voice.ensure(applicationContext)
             handler.post {
-                if (mine == request && playing) audio.file(this)?.let(::playFile) ?: tone()
+                if (mine == request && playing) audio.file(this)?.let { playFile(it, audio.boostMb) } ?: tone()
             }
         }
     }
 
-    private fun playFile(file: File) {
+    private fun playFile(file: File, boostMb: Int) {
         runCatching {
             raiseVolume()
             val attrs = AudioAttributes.Builder()
@@ -77,7 +78,7 @@ class AdhanService : Service() {
                 prepare()
                 // بعض الأجهزة لا تدعم التقوية، فيبقى الأذان دونها
                 booster = runCatching {
-                    LoudnessEnhancer(audioSessionId).apply { setTargetGain(BOOST_MB); enabled = true }
+                    LoudnessEnhancer(audioSessionId).apply { setTargetGain(boostMb); enabled = true }
                 }.getOrNull()
                 start()
             }
@@ -155,8 +156,6 @@ class AdhanService : Service() {
     }
 
     companion object {
-        private const val BOOST_MB = 400 // +4 ديسيبل
-
         @Volatile var playing = false
             private set
 

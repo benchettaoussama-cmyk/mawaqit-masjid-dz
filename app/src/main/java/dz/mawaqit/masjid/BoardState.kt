@@ -27,12 +27,19 @@ class BoardState(
     /** الجزء المتبقي من مدة انتظار الإقامة، من 1 إلى 0. */
     val iqamaLeft: Float,
     val dua: Dua?,
+    /** فترة عرض الآيات بين العصر والمغرب. */
+    val quranTime: Boolean,
 ) {
+    /** يملؤها [QuranPlayer] أثناء [quranTime]. */
+    var verse: Verse? = null
+
     companion object {
         private const val ADHAN_SECONDS = 60
         private const val PRAYING_SECONDS = 120
         const val DUA_SECONDS = 60
         private const val QUIET_BEFORE_ADHAN = 120
+        /** تتوقف التلاوة قبل المغرب بخمس دقائق. */
+        private const val QURAN_ENDS_BEFORE = 300
 
         private val DAYS = listOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
         private val MONTHS = listOf("جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان",
@@ -52,7 +59,8 @@ class BoardState(
         }
 
         fun at(now: Long, prefs: Prefs, repo: TimesRepository, playing: Boolean = false,
-               audioReady: Boolean = true): BoardState {
+               audioReady: Boolean = true,
+               reciting: Boolean = false): BoardState {
             val c = algeriaCalendar(now)
             val sec = c.get(Calendar.HOUR_OF_DAY) * 3600 + c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)
             val dow = c.get(Calendar.DAY_OF_WEEK)
@@ -107,9 +115,15 @@ class BoardState(
                 if (phase != Phase.WAITING && phase != Phase.ADHKAR) active = last
             }
 
+            // تبدأ الآيات بعد أذكار العصر
+            val asrEnd = today.times[ASR] * 60 + maxOf(prefs.iqama(ASR) * 60, ADHAN_SECONDS) +
+                if (prefs.adhkarAfter > 0) prefs.adhkarAfter * 60 + Duas.afterPrayer.size * DUA_SECONDS else PRAYING_SECONDS
+            val quranTime = prefs.quranOn && phase == Phase.WAITING && last == ASR && nextAt - sec > QURAN_ENDS_BEFORE &&
+                (prefs.quranMinutes == 0 || sec < asrEnd + prefs.quranMinutes * 60)
+
             // دعاء جديد لمدة دقيقة كل duaEvery دقيقة، ولا يظهر قبيل الأذان
             val every = prefs.duaEvery * 60
-            if (every > 0 && phase == Phase.WAITING && sec % every < DUA_SECONDS &&
+            if (every > 0 && !quranTime && phase == Phase.WAITING && sec % every < DUA_SECONDS &&
                 nextAt - sec > QUIET_BEFORE_ADHAN) {
                 val day = Math.floorDiv(now, 86400000L)
                 dua = Duas.all[((day * 7 + sec / every) % Duas.all.size).toInt()]
@@ -132,11 +146,13 @@ class BoardState(
                 panelValue = value,
                 iqama = (0..5).map { prefs.iqama(it) },
                 status = if (playing) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت الأذان" else "◼  المس هنا لإيقاف صوت الأذان")
+                    else if (reciting && quranTime) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت التلاوة" else "◼  المس هنا لإيقاف صوت التلاوة")
                     else if (phase == Phase.IQAMA || phase == Phase.PRAYING) "الرجاء إغلاق الهاتف"
                     else if (!audioReady) "صوت الأذان لم يُنزَّل بعد، تأكد من الاتصال بالإنترنت"
                     else "ولاية ${prefs.wilaya.name}  •  $source",
                 iqamaLeft = iqamaLeft,
                 dua = dua,
+                quranTime = quranTime,
             )
         }
     }

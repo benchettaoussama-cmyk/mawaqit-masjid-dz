@@ -20,6 +20,7 @@ class MainActivity : Activity() {
     private lateinit var repo: TimesRepository
     private lateinit var board: BoardView
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var quran: QuranPlayer
     private var lastPhase: Phase? = null
     private var nextSync = 0L
     private var asked = false
@@ -29,7 +30,9 @@ class MainActivity : Activity() {
         override fun run() {
             val now = System.currentTimeMillis()
             val s = BoardState.at(now, prefs, repo, AdhanService.playing,
-                prefs.soundMode != Prefs.SOUND_ADHAN || AdhanAudio.ready(this@MainActivity))
+                prefs.soundMode != Prefs.SOUND_ADHAN || prefs.voice.ready(this@MainActivity),
+                quran.audible)
+            s.verse = quran.update(s.quranTime && !AdhanService.playing, now)
             board.state = s
             if (lastPhase != null && lastPhase != s.phase && prefs.soundFor(s.active)) {
                 if (s.phase == Phase.ADHAN) {
@@ -47,11 +50,12 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         repo = TimesRepository(prefs)
+        quran = QuranPlayer(this, prefs)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        board = BoardView(this).apply { onSettings = ::openSettings; onStatus = { stopAdhan() } }
+        board = BoardView(this).apply { onSettings = ::openSettings; onStatus = { stopSound() } }
         setContentView(board)
         if (BuildConfig.TV) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         if (!prefs.configured && savedInstanceState == null) openSettings()
@@ -60,6 +64,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         lastPhase = null
+        board.setTheme(prefs.palette, prefs.pattern)
         nextSync = 0
         AdhanScheduler.schedule(this)
         askNotifications()
@@ -69,7 +74,13 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         handler.removeCallbacks(tick)
+        quran.stop()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        quran.close()
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")
@@ -83,11 +94,17 @@ class MainActivity : Activity() {
 
     /** زر OK أو القائمة في جهاز التحكم يفتح الإعدادات. */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
-        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> { if (!stopAdhan()) openSettings(); true }
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> { if (!stopSound()) openSettings(); true }
         else -> super.onKeyUp(keyCode, event)
     }
 
-    private fun stopAdhan(): Boolean = AdhanService.playing.also { if (it) AdhanService.stop(this) }
+    /** يوقف الأذان أو التلاوة؛ false إذا لم يكن هناك صوت. */
+    private fun stopSound(): Boolean {
+        if (AdhanService.playing) AdhanService.stop(this)
+        else if (quran.audible) quran.mute()
+        else return false
+        return true
+    }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
 
@@ -98,7 +115,7 @@ class MainActivity : Activity() {
         nextSync = Long.MAX_VALUE
         thread {
             val times = repo.sync(now)
-            val audio = prefs.soundMode != Prefs.SOUND_ADHAN || AdhanAudio.ensure(this)
+            val audio = prefs.soundMode != Prefs.SOUND_ADHAN || prefs.voice.ensure(this)
             val ok = times && audio
             handler.post {
                 // onResume قد يكون طلب مزامنة جديدة (تغيير الولاية) أثناء هذه

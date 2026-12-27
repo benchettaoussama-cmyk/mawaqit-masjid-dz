@@ -144,8 +144,7 @@ class BoardTest {
 
     @Test fun adhanUsesFullVolumeThenRestoresIt() {
         // ملف وهمي في مكان الأذان: يكفي لاختبار الصوت والتوقف
-        val f = AdhanAudio::class.java.getDeclaredMethod("target", Context::class.java).apply { isAccessible = true }
-            .invoke(AdhanAudio.REGULAR, ctx) as File
+        val f = prefs.voice.regular.target(ctx)
         f.writeBytes(byteArrayOf(1))
         org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(f.path),
             org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(257_000, 0))
@@ -166,8 +165,8 @@ class BoardTest {
     }
 
     @Test fun rejectsWrongAudio() {
-        assertThrows(IllegalStateException::class.java) { AdhanAudio.REGULAR.save(ctx, byteArrayOf(1)) }
-        assertNull(AdhanAudio.REGULAR.file(ctx))
+        assertThrows(IllegalStateException::class.java) { AdhanAudio.RABEH.save(ctx, byteArrayOf(1)) }
+        assertNull(AdhanAudio.RABEH.file(ctx))
     }
 
     @Test fun longestDua() {
@@ -181,6 +180,108 @@ class BoardTest {
     fun settingsOnTvSize() {
         val a = Robolectric.buildActivity(SettingsActivity::class.java).setup()
         save(a.get().window.decorView, 1920, 1080, "settings-tv")
+    }
+
+    @Test fun quranBetweenAsrAndMaghrib() {
+        assertFalse(at(27, 15, 37).quranTime) // أذكار العصر
+        assertTrue(at(27, 15, 38).quranTime)
+        assertNull("لا يقطعها دعاء", at(27, 15, 40).dua)
+        assertTrue(at(27, 17, 28, 59).quranTime)
+        assertFalse("قبيل المغرب 17:34", at(27, 17, 29).quranTime)
+        assertFalse(at(27, 14, 0).quranTime)
+        prefs.quranMinutes = 30
+        assertTrue(at(27, 16, 7).quranTime)
+        assertFalse(at(27, 16, 8).quranTime)
+        prefs.quranOn = false
+        assertFalse(at(27, 15, 50).quranTime)
+        assertNotNull(at(27, 15, 50).dua)
+    }
+
+    @Test fun quranText() {
+        val a = Quran.load(ctx)
+        assertEquals(Quran.SIZE, a.size)
+        assertEquals(114, Quran.SURAHS.size)
+        assertTrue(a[0].startsWith("بِسۡمِ"))
+        assertEquals(113, Quran.surah(6235))
+        assertEquals(6, Quran.number(6235))
+        assertEquals("002255.mp3", Reciter.MUAIQLY.file(Quran.start(1) + 254))
+        assertFalse(Quran.needsBasmala(0))
+        assertTrue(Quran.needsBasmala(7))
+        assertFalse(Quran.needsBasmala(8))
+        assertFalse("التوبة", Quran.needsBasmala(Quran.start(8)))
+    }
+
+    /** ينتظر خيط التحميل ثم ينفّذ ما أرسله. */
+    private fun settle() = repeat(20) { Thread.sleep(10); shadowOf(android.os.Looper.getMainLooper()).idle() }
+
+    @Test fun recitationMovesThroughAyahs() {
+        Quran.load(ctx)
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider { org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(3000, 0) }
+        prefs.reciter = Reciter.JUHANY
+        prefs.quranPos = 6 // آخر الفاتحة
+        val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val q = QuranPlayer(ctx, prefs, { u, f -> urls += u; f.writeText("x") })
+        assertEquals("سورة الفاتحة", q.update(true)!!.title)
+        settle()
+        assertTrue(urls.toString(), urls[0].endsWith("Abdullaah_3awwaad_Al-Juhaynee_128kbps/001007.mp3"))
+        assertTrue(urls.any { it.endsWith("/002001.mp3") })
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        main.idleFor(java.time.Duration.ofMillis(3100)); settle()
+        val b = q.update(true)!!
+        assertEquals("سورة البقرة", b.title)
+        assertTrue(b.source, b.source.startsWith("البسملة"))
+        main.idleFor(java.time.Duration.ofMillis(3100)); settle()
+        assertTrue(q.update(true)!!.source.startsWith("الآية 1"))
+        assertEquals(7, prefs.quranPos)
+        assertTrue(q.audible)
+        q.mute()
+        assertFalse(q.audible)
+        assertNotNull(q.update(true))
+        assertNull(q.update(false))
+        assertEquals("يحفظ الموضع", 7, prefs.quranPos)
+        q.close()
+    }
+
+    @Test fun recitationFallsBackToTextOffline() {
+        Quran.load(ctx)
+        prefs.reciter = Reciter.MINSHAWI
+        val q = QuranPlayer(ctx, prefs, { _, _ -> error("offline") })
+        q.update(true); settle()
+        assertNotNull(q.update(true, System.currentTimeMillis() + 60_000))
+        assertEquals("ينتقل للآية التالية دون صوت", 1, prefs.quranPos)
+        q.close()
+    }
+
+    @Test fun verseScreens() {
+        val a = Quran.load(ctx)
+        fun shot(i: Int, p: Float, w: Int, h: Int, n: String, pal: Palette = Palette.EMERALD, pat: Pattern = Pattern.KHATAM) {
+            val s = at(27, 16, 0)
+            s.verse = Verse("سورة ${Quran.SURAHS[Quran.surah(i)]}", a[i], "الآية ${Quran.number(i)}  •  محمد صديق المنشاوي", p)
+            save(BoardView(ctx).apply { setTheme(pal, pat); state = s }, w, h, n)
+        }
+        val kursi = Quran.start(1) + 254
+        shot(kursi, 0f, 1920, 1080, "verse-long", Palette.LAPIS, Pattern.GIRIH)
+        shot(kursi, .99f, 1920, 1080, "verse-long-end")
+        shot(kursi, 0f, 1080, 2340, "verse-portrait", Palette.SAND, Pattern.ARABESQUE)
+        shot(Quran.start(1) + 281, .5f, 1080, 1920, "verse-longest-portrait")
+        shot(Quran.start(1) + 1, 0f, 1920, 1080, "verse-short", Palette.BLACK, Pattern.MUQARNAS)
+    }
+
+    @Test fun versePagesKeepEveryLetter() {
+        val v = BoardView(ctx)
+        val a = Quran.load(ctx)
+        for ((w, h, min) in listOf(Triple(1670f, 348f, 56f), Triple(900f, 437f, 48f)))
+            for (t in a.sortedByDescending { it.length }.take(150) + a.take(50)) {
+                val p = v.paginate(t, w, h, min)
+                assertEquals(t, p.joinToString("") { it.second.text })
+                assertTrue(p.all { it.second.height <= h })
+            }
+    }
+
+    @Test fun themes() = Palette.entries.forEachIndexed { i, p ->
+        val pat = Pattern.entries[i % Pattern.entries.size]
+        save(BoardView(ctx).apply { setTheme(p, pat); state = at(27, 13, 39, 49) }, 1920, 1080, "theme-$p")
+        save(BoardView(ctx).apply { setTheme(p, pat); state = at(27, 15, 20, 5) }, 1920, 1080, "theme-$p-iqama")
     }
 
     @Test fun setifMosques() {
@@ -239,10 +340,10 @@ class BoardTest {
         }
     }
 
-    @Test @Config(qualifiers = "w411dp-h2900dp-xhdpi")
+    @Test @Config(qualifiers = "w411dp-h3700dp-xhdpi")
     fun settingsScreen() {
         val a = Robolectric.buildActivity(SettingsActivity::class.java).setup()
-        save(a.get().window.decorView, 822, 5200, "settings")
+        save(a.get().window.decorView, 822, 7200, "settings")
         a.pause()
         assertTrue(prefs.configured)
         assertEquals("مسجد عمر بن الخطاب - بوعنداس مركز", prefs.mosqueName)

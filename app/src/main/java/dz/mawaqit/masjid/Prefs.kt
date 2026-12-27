@@ -33,6 +33,41 @@ class Prefs(context: Context) {
         get() = sp.getInt("soundMode", if (sp.getBoolean("sound", true)) SOUND_ADHAN else SOUND_OFF)
         set(v) = sp.edit().putInt("soundMode", v).apply()
 
+    var voice: AdhanVoice
+        get() = stored("voice", AdhanVoice.KUWAIT)
+        set(v) = sp.edit().putString("voice", v.name).apply()
+
+    var palette: Palette
+        get() = stored("palette", Palette.EMERALD)
+        set(v) = sp.edit().putString("palette", v.name).apply()
+
+    var pattern: Pattern
+        get() = stored("pattern", Pattern.KHATAM)
+        set(v) = sp.edit().putString("pattern", v.name).apply()
+
+    /** عرض الآيات بين العصر والمغرب. */
+    var quranOn: Boolean
+        get() = sp.getBoolean("quranOn", true)
+        set(v) = sp.edit().putBoolean("quranOn", v).apply()
+
+    /** null لعرض الآيات دون صوت. */
+    var reciter: Reciter?
+        get() = Reciter.entries.find { it.name == sp.getString("reciter", null) }
+        set(v) = sp.edit().putString("reciter", v?.name).apply()
+
+    /** مدة العرض بالدقائق، و0 حتى قرب المغرب. */
+    var quranMinutes: Int
+        get() = sp.getInt("quranMinutes", 0)
+        set(v) = sp.edit().putInt("quranMinutes", v).apply()
+
+    /** الآية التي وصل إليها العرض. */
+    var quranPos: Int
+        get() = sp.getInt("quranPos", 0).coerceIn(0, Quran.SIZE - 1)
+        set(v) = sp.edit().putInt("quranPos", v).apply()
+
+    private inline fun <reified T : Enum<T>> stored(key: String, default: T): T =
+        enumValues<T>().find { it.name == sp.getString(key, null) } ?: default
+
     /** تفعيل الصوت لكل صلاة على حدة. */
     fun adhanOn(p: Int): Boolean = sp.getBoolean("adhanOn$p", true)
     fun setAdhanOn(p: Int, v: Boolean) = sp.edit().putBoolean("adhanOn$p", v).apply()

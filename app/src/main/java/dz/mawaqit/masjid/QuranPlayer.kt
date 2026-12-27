@@ -1,0 +1,204 @@
+package dz.mawaqit.masjid
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+/** الآية المعروضة، و[progress] ما مضى منها من 0 إلى 1. */
+class Verse(val title: String, val text: String, val source: String, val progress: Float)
+
+/** يعرض الآيات بالترتيب ابتداءً من حيث توقف، مع التلاوة أو دونها. كل الدوال تُستدعى من الخيط الرئيسي. */
+class QuranPlayer(
+    private val context: Context,
+    private val prefs: Prefs,
+    private val fetch: (String, File) -> Unit = ::download,
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val network = Executors.newSingleThreadExecutor()
+    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val dir = File(context.cacheDir, "quran")
+    private var player: MediaPlayer? = null
+    private var focus: AudioFocusRequest? = null
+    private var running = false
+    private var muted = false
+    private var basmala = false
+    private var shownAt = 0L
+    /** تُعرض الآية دون صوت (بلا قارئ أو بلا إنترنت) حتى هذا الوقت؛ 0 أثناء التحميل والتلاوة. */
+    private var until = 0L
+    /** يتغير مع كل آية فتُهمل نتائج التحميل القديمة. */
+    @Volatile private var turn = 0
+
+    /** هل يُسمع صوت تلاوة أو يوشك؟ */
+    val audible get() = running && !muted && prefs.reciter != null
+
+    /** تُستدعى كل ثانية؛ تعيد الآية المعروضة أو null. */
+    fun update(active: Boolean, now: Long = System.currentTimeMillis()): Verse? {
+        if (!active) {
+            stop()
+            muted = false
+            return null
+        }
+        val ayahs = Quran.loaded()
+        if (ayahs == null) {
+            if (!running) { running = true; network.execute { Quran.load(context); handler.post { running = false } } }
+            return null
+        }
+        if (!running) {
+            running = true
+            network.execute { dir.deleteRecursively() }
+            requestFocus()
+            show(now, Quran.needsBasmala(prefs.quranPos))
+        } else if (until in 1..now) next(now)
+
+        val pos = prefs.quranPos
+        val s = Quran.surah(pos)
+        val text = ayahs[if (basmala) 0 else pos]
+        val p = player
+        val progress = if (p != null) runCatching { p.currentPosition.toFloat() / p.duration }.getOrDefault(0f)
+            else if (until > shownAt) (now - shownAt).toFloat() / (until - shownAt) else 0f
+        val by = prefs.reciter?.takeIf { audible }?.let { "  •  ${it.label}" } ?: ""
+        return Verse("سورة ${Quran.SURAHS[s]}", text, (if (basmala) "البسملة" else "الآية ${Quran.number(pos)}") + by,
+            progress.coerceIn(0f, 1f))
+    }
+
+    /** يوقف الصوت حتى نهاية فترة اليوم، ويستمر عرض الآيات. */
+    fun mute(now: Long = System.currentTimeMillis()) {
+        muted = true
+        releasePlayer()
+        abandonFocus()
+        show(now, basmala)
+    }
+
+    fun stop() {
+        if (!running) return
+        running = false
+        turn++
+        until = 0
+        releasePlayer()
+        abandonFocus()
+    }
+
+    fun close() {
+        stop()
+        network.shutdownNow()
+    }
+
+    private fun next(now: Long) {
+        if (basmala) return show(now, false)
+        prefs.quranPos = (prefs.quranPos + 1) % Quran.SIZE
+        show(now, Quran.needsBasmala(prefs.quranPos))
+    }
+
+    private fun show(now: Long, withBasmala: Boolean) {
+        releasePlayer()
+        val mine = ++turn
+        basmala = withBasmala
+        shownAt = now
+        until = 0
+        val pos = prefs.quranPos
+        val current = if (basmala) 0 else pos
+        val reciter = prefs.reciter
+        if (reciter == null || muted) return readSilently(current)
+        network.execute {
+            if (mine != turn) return@execute
+            val f = runCatching { get(reciter, current) }.getOrNull()
+            handler.post {
+                if (mine != turn || !running) return@post
+                if (f == null) readSilently(current) else play(f, current, mine)
+            }
+            // نجهّز الآيات التالية حتى لا تنقطع التلاوة بينها
+            if (f != null) for (i in 1..3) {
+                if (mine != turn) break
+                runCatching { get(reciter, (current.takeIf { !withBasmala } ?: (pos - 1)).plus(i) % Quran.SIZE) }
+            }
+        }
+    }
+
+    private fun get(reciter: Reciter, ayah: Int): File {
+        val f = File(dir, "${reciter.name}_${reciter.file(ayah)}")
+        if (!f.exists()) {
+            dir.mkdirs()
+            val part = File(dir, "part")
+            fetch(reciter.url(ayah), part)
+            check(part.renameTo(f))
+        }
+        return f
+    }
+
+    private fun play(f: File, ayah: Int, mine: Int) {
+        val p = MediaPlayer()
+        player = p
+        val ok = runCatching {
+            p.setAudioAttributes(ATTRS)
+            p.setDataSource(f.path)
+            p.setOnCompletionListener {
+                f.delete()
+                if (mine == turn) next(System.currentTimeMillis())
+            }
+            p.setOnErrorListener { _, _, _ ->
+                f.delete()
+                if (mine == turn) { releasePlayer(); readSilently(ayah) }
+                true
+            }
+            p.prepare()
+            p.start()
+        }.isSuccess
+        if (!ok) {
+            f.delete()
+            releasePlayer()
+            readSilently(ayah)
+        }
+    }
+
+    private fun readSilently(ayah: Int) {
+        shownAt = System.currentTimeMillis()
+        until = shownAt + readingMs(Quran.loaded()!![ayah])
+    }
+
+    private fun releasePlayer() {
+        player?.release()
+        player = null
+    }
+
+    private fun requestFocus() {
+        if (Build.VERSION.SDK_INT < 26 || prefs.reciter == null) return
+        focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(ATTRS)
+            // مكالمة أو تطبيق آخر: نسكت ولا نتلو فوقه
+            .setOnAudioFocusChangeListener({ if (it < 0 && running && !muted) mute() }, handler)
+            .build().also { audioManager.requestAudioFocus(it) }
+    }
+
+    private fun abandonFocus() {
+        if (Build.VERSION.SDK_INT >= 26) focus?.let { audioManager.abandonAudioFocusRequest(it) }
+        focus = null
+    }
+
+    companion object {
+        private val ATTRS = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
+        /** وقت كافٍ لقراءة الآية، والتشكيل نحو نصف الأحرف. */
+        fun readingMs(text: String): Long = maxOf(8000L, text.length * 90L)
+
+        fun download(url: String, to: File) {
+            val con = URL(url).openConnection() as HttpURLConnection
+            con.connectTimeout = 10000
+            con.readTimeout = 20000
+            try {
+                check(con.responseCode == 200) { "HTTP ${con.responseCode}" }
+                con.inputStream.use { i -> to.outputStream().use { i.copyTo(it) } }
+            } finally {
+                con.disconnect()
+            }
+        }
+    }
+}

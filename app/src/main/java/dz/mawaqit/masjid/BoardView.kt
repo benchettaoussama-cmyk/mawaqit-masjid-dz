@@ -17,9 +17,20 @@ class BoardView(context: Context) : View(context) {
     var state: BoardState? = null
         set(v) {
             field = v
-            contentDescription = v?.let { "${it.title}، ${it.clock}، ${it.dua?.text ?: "${it.panelTitle} ${it.panelValue}"}" }
+            contentDescription = v?.let { "${it.title}، ${it.clock}، ${it.verse?.text ?: it.dua?.text ?: "${it.panelTitle} ${it.panelValue}"}" }
             invalidate()
         }
+    private var th = Palette.EMERALD
+    private var pattern = Pattern.KHATAM
+
+    fun setTheme(palette: Palette, pattern: Pattern) {
+        if (palette == th && pattern == this.pattern) return
+        th = palette
+        this.pattern = pattern
+        onSizeChanged(width, height, width, height)
+        invalidate()
+    }
+
     var onSettings: () -> Unit = {}
 
     /** لمس سطر الحالة أسفل الشاشة؛ يوقف الأذان. بقية الشاشة لا توقفه حتى لا يُقطع بلمسة عابرة. */
@@ -29,8 +40,10 @@ class BoardView(context: Context) : View(context) {
     private val kufi = Fonts.load(context, R.font.reem_kufi)
     private val naskh = Fonts.load(context, R.font.amiri_bold)
 
+    private val quran = Fonts.load(context, R.font.amiri_quran)
+
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val duaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = naskh; color = CREAM }
+    private val duaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = naskh }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
@@ -38,6 +51,9 @@ class BoardView(context: Context) : View(context) {
     private var background: Bitmap? = null
     private var duaLayout: StaticLayout? = null
     private var duaKey = ""
+    private val versePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = quran }
+    private var versePages = emptyList<Pair<Int, StaticLayout>>()
+    private var verseKey = ""
     private val gear = RectF()
     private val statusArea = RectF()
     private val r = RectF()
@@ -46,7 +62,7 @@ class BoardView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         background?.recycle()
-        background = if (w > 0 && h > 0) Ornaments.background(w, h) else null
+        background = if (w > 0 && h > 0) Ornaments.background(w, h, th, pattern) else null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -81,23 +97,23 @@ class BoardView(context: Context) : View(context) {
         } else {
             // المحراب: اليوم والساعة والتاريخ
             mihrab(c, 560f, 136f, 1360f, 640f, 200f)
-            label(c, s.weekday, 960f, 262f, 58f, GOLD_LIGHT, 420f, kufi)
-            label(c, s.clock, 960f, 400f, 158f, Color.WHITE, 700f)
+            label(c, s.weekday, 960f, 262f, 58f, th.title, 420f, kufi)
+            label(c, s.clock, 960f, 400f, 158f, th.text, 700f)
             divider(c, 960f, 505f, 300f)
-            label(c, s.hijri, 1155f, 572f, 48f, CREAM, 360f)
-            label(c, s.gregorian, 765f, 572f, 48f, CREAM, 360f)
+            label(c, s.hijri, 1155f, 572f, 48f, th.soft, 360f)
+            label(c, s.gregorian, 765f, 572f, 48f, th.soft, 360f)
 
             glass(c, 60f, 236f, 520f, 580f)
-            label(c, s.panelTitle, 290f, 318f, 50f, GOLD_LIGHT, 400f, kufi)
+            label(c, s.panelTitle, 290f, 318f, 50f, th.title, 400f, kufi)
             divider(c, 290f, 384f, 150f)
-            label(c, s.panelValue, 290f, 480f, 100f, Color.WHITE, 420f)
+            label(c, s.panelValue, 290f, 480f, 100f, th.text, 420f)
 
             glass(c, 1400f, 236f, 1860f, 580f)
-            label(c, "الشروق", 1745f, 330f, 52f, GOLD_LIGHT, 190f, kufi)
-            label(c, BoardState.hm(s.times[SUNRISE]), 1530f, 330f, 74f, Color.WHITE, 220f)
+            label(c, "الشروق", 1745f, 330f, 52f, th.title, 190f, kufi)
+            label(c, BoardState.hm(s.times[SUNRISE]), 1530f, 330f, 74f, th.text, 220f)
             divider(c, 1630f, 408f, 150f)
-            label(c, "الجمعة", 1745f, 486f, 52f, GOLD_LIGHT, 190f, kufi)
-            label(c, BoardState.hm(s.jumua), 1530f, 486f, 74f, Color.WHITE, 220f)
+            label(c, "الجمعة", 1745f, 486f, 52f, th.title, 190f, kufi)
+            label(c, BoardState.hm(s.jumua), 1530f, 486f, 74f, th.text, 220f)
         }
 
         val w = 344f
@@ -106,8 +122,8 @@ class BoardView(context: Context) : View(context) {
             val right = 1860f - i * (w + gap)
             card(c, s, p, right - w, 664f, right)
         }
-        label(c, s.status, 960f, 1042f, 32f, STATUS, 1000f)
-        label(c, SIGNATURE, 230f, 1042f, 34f, GOLD, 340f, kufi)
+        label(c, s.status, 960f, 1042f, 32f, th.status, 1000f)
+        label(c, SIGNATURE, 230f, 1042f, 34f, th.accent, 340f, kufi)
     }
 
     private fun card(c: Canvas, s: BoardState, p: Int, l: Float, t: Float, rr: Float) {
@@ -115,18 +131,18 @@ class BoardView(context: Context) : View(context) {
         val b = 1000f
         val cx = (l + rr) / 2
         val path = Ornaments.arch(l, t, rr, b, 96f, 26f)
-        fill.shader = if (active) LinearGradient(0f, t, 0f, b, GOLD_LIGHT, GOLD, Shader.TileMode.CLAMP) else null
-        fill.color = if (active) Color.BLACK else GLASS
+        fill.shader = if (active) LinearGradient(0f, t, 0f, b, th.activeTop, th.activeBottom, Shader.TileMode.CLAMP) else null
+        fill.color = if (active) Color.BLACK else th.glass
         c.drawPath(path, fill)
         fill.shader = null
         line.strokeWidth = 3f
-        line.color = if (active) CREAM else GOLD
+        line.color = if (active) th.soft else th.accent
         c.drawPath(path, line)
-        val ink = if (active) INK else Color.WHITE
-        khatam(c, cx, t + 48, 13f, if (active) INK else GOLD)
-        label(c, prayerName(s, p), cx, t + 108, 60f, if (active) INK else GOLD_LIGHT, 290f, kufi)
+        val ink = if (active) th.ink else th.text
+        khatam(c, cx, t + 48, 13f, if (active) th.ink else th.accent)
+        label(c, prayerName(s, p), cx, t + 108, 60f, if (active) th.ink else th.title, 290f, kufi)
         label(c, BoardState.hm(s.times[p]), cx, t + 203, 112f, ink, 310f)
-        label(c, iqamaText(s, p), cx, t + 296, 34f, if (active) INK else STATUS, 300f)
+        label(c, iqamaText(s, p), cx, t + 296, 34f, if (active) th.ink else th.status, 300f)
     }
 
     private fun drawPortrait(c: Canvas, s: BoardState) {
@@ -137,97 +153,165 @@ class BoardView(context: Context) : View(context) {
             focusPanel(c, s, 40f, 225f, 1040f, 905f)
         } else {
             mihrab(c, 100f, 220f, 980f, 700f, 200f)
-            label(c, s.weekday, 540f, 340f, 56f, GOLD_LIGHT, 420f, kufi)
-            label(c, s.clock, 540f, 470f, 164f, Color.WHITE, 760f)
+            label(c, s.weekday, 540f, 340f, 56f, th.title, 420f, kufi)
+            label(c, s.clock, 540f, 470f, 164f, th.text, 760f)
             divider(c, 540f, 570f, 320f)
-            label(c, s.hijri, 755f, 634f, 46f, CREAM, 390f)
-            label(c, s.gregorian, 325f, 634f, 46f, CREAM, 390f)
+            label(c, s.hijri, 755f, 634f, 46f, th.soft, 390f)
+            label(c, s.gregorian, 325f, 634f, 46f, th.soft, 390f)
 
             glass(c, 40f, 724f, 1040f, 905f)
-            label(c, s.panelTitle, 790f, 814f, 50f, GOLD_LIGHT, 420f, kufi)
-            label(c, s.panelValue, 310f, 814f, 104f, Color.WHITE, 480f)
+            label(c, s.panelTitle, 790f, 814f, 50f, th.title, 420f, kufi)
+            label(c, s.panelValue, 310f, 814f, 104f, th.text, 480f)
         }
 
         PRAYERS.forEachIndexed { i, p ->
             val t = 930f + i * 152
             val active = p == s.active
             r.set(40f, t, 1040f, t + 138)
-            fill.shader = if (active) LinearGradient(1040f, 0f, 40f, 0f, GOLD_LIGHT, GOLD, Shader.TileMode.CLAMP) else null
-            fill.color = if (active) Color.BLACK else GLASS // الشفافية تسري على التدرج أيضًا
+            fill.shader = if (active) LinearGradient(1040f, 0f, 40f, 0f, th.activeTop, th.activeBottom, Shader.TileMode.CLAMP) else null
+            fill.color = if (active) Color.BLACK else th.glass // الشفافية تسري على التدرج أيضًا
             c.drawRoundRect(r, 34f, 34f, fill)
             fill.shader = null
             line.strokeWidth = 3f
-            line.color = if (active) CREAM else GOLD
+            line.color = if (active) th.soft else th.accent
             c.drawRoundRect(r, 34f, 34f, line)
-            khatam(c, 975f, t + 69, 20f, if (active) INK else GOLD)
-            label(c, prayerName(s, p), 815f, t + 69, 62f, if (active) INK else GOLD_LIGHT, 230f, kufi)
-            label(c, BoardState.hm(s.times[p]), 500f, t + 69, 100f, if (active) INK else Color.WHITE, 340f)
-            label(c, iqamaText(s, p), 180f, t + 69, 33f, if (active) INK else STATUS, 240f)
+            khatam(c, 975f, t + 69, 20f, if (active) th.ink else th.accent)
+            label(c, prayerName(s, p), 815f, t + 69, 62f, if (active) th.ink else th.title, 230f, kufi)
+            label(c, BoardState.hm(s.times[p]), 500f, t + 69, 100f, if (active) th.ink else th.text, 340f)
+            label(c, iqamaText(s, p), 180f, t + 69, 33f, if (active) th.ink else th.status, 240f)
         }
-        label(c, "الشروق", 935f, 1735f, 46f, GOLD_LIGHT, 200f, kufi)
-        label(c, BoardState.hm(s.times[SUNRISE]), 735f, 1735f, 58f, Color.WHITE, 200f)
-        label(c, "الجمعة", 395f, 1735f, 46f, GOLD_LIGHT, 200f, kufi)
-        label(c, BoardState.hm(s.jumua), 195f, 1735f, 58f, Color.WHITE, 200f)
-        label(c, s.status, 540f, 1810f, 32f, STATUS, 1000f)
-        label(c, SIGNATURE, 540f, 1872f, 36f, GOLD, 500f, kufi)
+        label(c, "الشروق", 935f, 1735f, 46f, th.title, 200f, kufi)
+        label(c, BoardState.hm(s.times[SUNRISE]), 735f, 1735f, 58f, th.text, 200f)
+        label(c, "الجمعة", 395f, 1735f, 46f, th.title, 200f, kufi)
+        label(c, BoardState.hm(s.jumua), 195f, 1735f, 58f, th.text, 200f)
+        label(c, s.status, 540f, 1810f, 32f, th.status, 1000f)
+        label(c, SIGNATURE, 540f, 1872f, 36f, th.accent, 500f, kufi)
     }
 
     // ---------- لوحة الأذان والإقامة والدعاء ----------
 
-    private fun focused(s: BoardState) = s.phase != Phase.WAITING || s.dua != null
+    private fun focused(s: BoardState) = s.phase != Phase.WAITING || s.dua != null || s.verse != null
 
     private fun focusPanel(c: Canvas, s: BoardState, l: Float, t: Float, rr: Float, b: Float) {
         val cx = (l + rr) / 2
         val wide = rr - l > 1200
         r.set(l, t, rr, b)
-        fill.color = GLASS_DEEP
+        fill.color = th.panel
         c.drawRoundRect(r, 40f, 40f, fill)
-        line.color = GOLD
+        line.color = th.accent
         line.strokeWidth = 4f
         c.drawRoundRect(r, 40f, 40f, line)
         r.inset(14f, 14f)
         line.strokeWidth = 1.5f
         c.drawRoundRect(r, 30f, 30f, line)
-        for (x in floatArrayOf(l + 62, rr - 62)) for (y in floatArrayOf(t + 62, b - 62)) khatam(c, x, y, 24f, GOLD)
+        for (x in floatArrayOf(l + 62, rr - 62)) for (y in floatArrayOf(t + 62, b - 62)) khatam(c, x, y, 24f, th.accent)
+
+        s.verse?.let { return verse(c, s, it, l, t, rr, b, wide) }
 
         if (s.phase == Phase.IQAMA) {
             // حلقة العدّ التنازلي؛ الساعة على يسارها والعنوان على يمينها في الشاشة العريضة
             val rad = if (wide) 205f else 215f
             val cy = if (wide) (t + b) / 2 else t + 400
             line.strokeWidth = 20f
-            line.color = Color.argb(60, 240, 205, 120)
+            line.color = alpha(th.accent, 60)
             c.drawCircle(cx, cy, rad, line)
-            line.color = if (s.iqamaLeft * s.iqama[s.active] <= 1f) RED else GOLD
+            line.color = if (s.iqamaLeft * s.iqama[s.active] <= 1f) RED else th.accent
             r.set(cx - rad, cy - rad, cx + rad, cy + rad)
             c.drawArc(r, -90f, 360 * s.iqamaLeft, false, line)
-            label(c, s.panelValue, cx, cy, 128f, Color.WHITE, 340f)
+            label(c, s.panelValue, cx, cy, 128f, th.text, 340f)
             if (wide) {
                 val right = (cx + rad + rr) / 2
-                label(c, "الإقامة بعد", right, cy - 60, 84f, GOLD_LIGHT, 540f, kufi)
-                label(c, "صلاة ${PRAYER_NAMES[s.active]}", right, cy + 60, 72f, Color.WHITE, 540f, kufi)
+                label(c, "الإقامة بعد", right, cy - 60, 84f, th.title, 540f, kufi)
+                label(c, "صلاة ${PRAYER_NAMES[s.active]}", right, cy + 60, 72f, th.text, 540f, kufi)
                 val left = (l + cx - rad) / 2
-                label(c, "الساعة الآن", left, cy - 60, 52f, GOLD_LIGHT, 540f, kufi)
-                label(c, s.clock, left, cy + 50, 104f, Color.WHITE, 540f)
+                label(c, "الساعة الآن", left, cy - 60, 52f, th.title, 540f, kufi)
+                label(c, s.clock, left, cy + 50, 104f, th.text, 540f)
             } else {
-                label(c, s.panelTitle, cx, t + 95, 60f, GOLD_LIGHT, 780f, kufi)
-                label(c, s.clock, l + 140, b - 130, 44f, CREAM, 200f)
+                label(c, s.panelTitle, cx, t + 95, 60f, th.title, 780f, kufi)
+                label(c, s.clock, l + 140, b - 130, 44f, th.soft, 200f)
             }
             return
         }
 
         // في الشاشة العريضة تنتقل الساعة إلى الجانب ليكبر نص الدعاء
         val duaWide = wide && s.dua != null
-        label(c, s.clock, if (duaWide) l + 245 else cx, b - 62, 56f, CREAM, 500f)
+        label(c, s.clock, if (duaWide) l + 245 else cx, b - 62, 56f, th.soft, 500f)
         if (s.dua != null) {
-            label(c, if (s.phase == Phase.ADHKAR) "أذكار بعد الصلاة" else "دعاء", cx, t + 66, 54f, GOLD_LIGHT, 600f, kufi)
+            label(c, if (s.phase == Phase.ADHKAR) "أذكار بعد الصلاة" else "دعاء", cx, t + 66, 54f, th.title, 600f, kufi)
             divider(c, cx, t + 118, 170f)
             dua(c, s.dua.text, cx, t + 130, if (duaWide) b - 95 else b - 165, rr - l - if (duaWide) 130 else 190)
-            label(c, s.dua.source, cx, if (duaWide) b - 60 else b - 135, 36f, GOLD, 700f)
+            label(c, s.dua.source, cx, if (duaWide) b - 60 else b - 135, 36f, th.accent, 700f)
         } else {
-            label(c, s.panelTitle, cx, t + 110, 66f, GOLD_LIGHT, 800f, kufi)
-            label(c, s.panelValue, cx, (t + b) / 2 + 10, 170f, Color.WHITE, 900f, kufi)
+            label(c, s.panelTitle, cx, t + 110, 66f, th.title, 800f, kufi)
+            label(c, s.panelValue, cx, (t + b) / 2 + 10, 170f, th.text, 900f, kufi)
         }
     }
+
+    private fun verse(c: Canvas, s: BoardState, v: Verse, l: Float, t: Float, rr: Float, b: Float, wide: Boolean) {
+        val cx = (l + rr) / 2
+        label(c, v.title, cx, t + 58, 54f, th.title, if (wide) 600f else 520f, kufi)
+        if (wide) {
+            label(c, v.source, rr - 350, t + 60, 34f, th.accent, 480f)
+            label(c, s.clock, l + 260, t + 60, 50f, th.soft, 300f)
+        } else {
+            label(c, s.clock, cx, b - 48, 46f, th.soft, 400f)
+            label(c, v.source, cx, t + 122, 34f, th.accent, 760f)
+        }
+        val top = t + if (wide) 108 else 155
+        val bottom = b - if (wide) 34 else 88
+        val w = rr - l - if (wide) 130 else 100
+        val key = "${v.text}$w$top"
+        if (key != verseKey) {
+            versePages = paginate(v.text, w, bottom - top, if (wide) 56f else 48f)
+            verseKey = key
+        }
+        val n = versePages.indexOfLast { it.first <= v.progress * v.text.length }.coerceAtLeast(0)
+        val page = versePages[n].second
+        versePaint.color = th.text
+        c.save()
+        c.translate(cx - w / 2, (top + bottom - page.height) / 2)
+        page.draw(c)
+        c.restore()
+        if (versePages.size > 1) label(c, "${n + 1} / ${versePages.size}", l + 150, if (wide) b - 60 else b - 48, 28f, th.accent, 120f)
+    }
+
+    /**
+     * أكبر خط يتسع له المكان حتى [minSize]، ثم تُقسم الآية صفحات تنتقل مع تقدم التلاوة.
+     * لكل صفحة تخطيط مستقل فلا يُقصّ منها شيء. يعيد بداية كل صفحة في النص وتخطيطها.
+     */
+    internal fun paginate(t: String, w: Float, h: Float, minSize: Float): List<Pair<Int, StaticLayout>> {
+        var size = 92f
+        var whole: StaticLayout
+        do {
+            size -= 4
+            versePaint.textSize = size
+            whole = layout(t, versePaint, w, VERSE_SPACING)
+        } while (whole.height > h && size > minSize)
+        if (whole.height <= h) return listOf(0 to whole)
+        val pages = mutableListOf<Pair<Int, StaticLayout>>()
+        var line = 0
+        while (line < whole.lineCount) {
+            val start = whole.getLineStart(line)
+            var end = line
+            var page = layout(t.substring(start, whole.getLineEnd(end)), versePaint, w, VERSE_SPACING)
+            while (end + 1 < whole.lineCount) {
+                val more = layout(t.substring(start, whole.getLineEnd(end + 1)), versePaint, w, VERSE_SPACING)
+                if (more.height > h) break
+                page = more
+                end++
+            }
+            pages += start to page
+            line = end + 1
+        }
+        return pages
+    }
+
+    private fun layout(t: String, p: TextPaint, w: Float, spacing: Float): StaticLayout =
+        StaticLayout.Builder.obtain(t, 0, t.length, p, w.toInt())
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setTextDirection(TextDirectionHeuristics.RTL)
+            .setLineSpacing(0f, spacing)
+            .build()
 
     /** أكبر حجم خط يتسع له المكان. */
     private fun dua(c: Canvas, t: String, cx: Float, top: Float, bottom: Float, w: Float) {
@@ -237,17 +321,14 @@ class BoardView(context: Context) : View(context) {
             var lay: StaticLayout
             do {
                 duaPaint.textSize = size
-                lay = StaticLayout.Builder.obtain(t, 0, t.length, duaPaint, w.toInt())
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setTextDirection(TextDirectionHeuristics.RTL)
-                    .setLineSpacing(0f, 0.92f)
-                    .build()
+                lay = layout(t, duaPaint, w, 0.92f)
                 size -= 4
             } while (lay.height > bottom - top && size > 30)
             duaLayout = lay
             duaKey = key
         }
         val lay = duaLayout ?: return
+        duaPaint.color = th.soft
         c.save()
         c.translate(cx - w / 2, (top + bottom - lay.height) / 2)
         lay.draw(c)
@@ -264,22 +345,22 @@ class BoardView(context: Context) : View(context) {
     private fun mihrab(c: Canvas, l: Float, t: Float, rr: Float, b: Float, rise: Float) {
         val outer = Ornaments.arch(l, t, rr, b, rise, 36f)
         fill.color = Color.BLACK
-        fill.shader = LinearGradient(0f, t, 0f, b, Color.argb(235, 6, 48, 50), Color.argb(225, 2, 18, 24), Shader.TileMode.CLAMP)
+        fill.shader = LinearGradient(0f, t, 0f, b, th.mihrabTop, th.mihrabBottom, Shader.TileMode.CLAMP)
         c.drawPath(outer, fill)
         fill.shader = null
-        line.color = GOLD
+        line.color = th.accent
         line.strokeWidth = 5f
         c.drawPath(outer, line)
         line.strokeWidth = 1.8f
         c.drawPath(Ornaments.arch(l + 16, t + 20, rr - 16, b - 16, rise - 6, 26f), line)
-        khatam(c, (l + rr) / 2, t + 62, 19f, GOLD)
+        khatam(c, (l + rr) / 2, t + 62, 19f, th.accent)
     }
 
     private fun glass(c: Canvas, l: Float, t: Float, rr: Float, b: Float) {
         r.set(l, t, rr, b)
-        fill.color = GLASS
+        fill.color = th.glass
         c.drawRoundRect(r, 36f, 36f, fill)
-        line.color = GOLD
+        line.color = th.accent
         line.strokeWidth = 3f
         c.drawRoundRect(r, 36f, 36f, line)
     }
@@ -294,23 +375,23 @@ class BoardView(context: Context) : View(context) {
     }
 
     private fun divider(c: Canvas, x: Float, y: Float, half: Float) {
-        line.color = GOLD
+        line.color = th.accent
         line.strokeWidth = 2f
         c.drawLine(x - half, y, x - 26, y, line)
         c.drawLine(x + 26, y, x + half, y, line)
-        khatam(c, x, y, 13f, GOLD)
+        khatam(c, x, y, 13f, th.accent)
     }
 
     private fun header(c: Canvas, title: String, x: Float, y: Float, size: Float, maxW: Float) {
-        label(c, title, x, y, size, GOLD_LIGHT, maxW, kufi)
+        label(c, title, x, y, size, th.title, maxW, kufi)
         val half = text.measureText(title.replace(" ", "\u00A0 ")) / 2 + 60
-        line.color = GOLD
+        line.color = th.accent
         line.strokeWidth = 3f
         for (sg in floatArrayOf(-1f, 1f)) {
-            khatam(c, x + sg * half, y, 20f, GOLD)
+            khatam(c, x + sg * half, y, 20f, th.accent)
             if (half + 140 > x) continue // لا مكان لبقية الزخرفة
             c.drawLine(x + sg * (half + 34), y, x + sg * (half + 104), y, line)
-            khatam(c, x + sg * (half + 122), y, 9f, GOLD)
+            khatam(c, x + sg * (half + 122), y, 9f, th.accent)
         }
     }
 
@@ -326,7 +407,7 @@ class BoardView(context: Context) : View(context) {
     }
 
     private fun gearIcon(c: Canvas, x: Float, y: Float, rad: Float) {
-        line.color = GOLD
+        line.color = th.accent
         line.strokeWidth = rad * .42f
         for (i in 0 until 8) {
             val a = i * Math.PI.toFloat() / 4
@@ -355,13 +436,9 @@ class BoardView(context: Context) : View(context) {
     }
 
     private companion object {
+        const val VERSE_SPACING = .76f
         const val SIGNATURE = "بن شطة أسامة مهدي"
-        val CREAM = Color.rgb(255, 248, 226)
-        val INK = Color.rgb(20, 40, 38)
         val RED = Color.rgb(255, 104, 72)
-        val STATUS = Color.rgb(190, 222, 214)
-        val GLASS = Color.argb(190, 3, 26, 32)
-        val GLASS_DEEP = Color.argb(225, 3, 24, 30)
         val BITMAP_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)
     }
 }

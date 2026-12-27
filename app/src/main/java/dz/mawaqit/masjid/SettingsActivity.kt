@@ -52,24 +52,32 @@ class SettingsActivity : Activity() {
 
         text("الإعدادات", 26f, Color.WHITE)
 
+        section("شكل الواجهة")
+        val preview = BoardView(this).apply {
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            state = BoardState.at(System.currentTimeMillis(), prefs, TimesRepository(prefs))
+            setTheme(prefs.palette, prefs.pattern)
+        }
+        choice("اختر الألوان", Palette.entries.map { it.label }, prefs.palette.ordinal) {
+            prefs.palette = Palette.entries[it]
+            preview.setTheme(prefs.palette, prefs.pattern)
+        }
+        choice("اختر الزخرفة", Pattern.entries.map { it.label }, prefs.pattern.ordinal) {
+            prefs.pattern = Pattern.entries[it]
+            preview.setTheme(prefs.palette, prefs.pattern)
+        }
+        list.addView(preview, LinearLayout.LayoutParams(dp(320), dp(180)).apply {
+            topMargin = dp(8)
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+
         section("الولاية")
-        list.addView(Spinner(this, Spinner.MODE_DIALOG).apply {
-            prompt = "اختر الولاية"
-            adapter = object : ArrayAdapter<String>(this@SettingsActivity, android.R.layout.simple_spinner_item, Wilayas.all.map { it.label }) {
-                override fun getView(i: Int, v: View?, p: android.view.ViewGroup) =
-                    super.getView(i, v, p).also { (it as TextView).text = "${getItem(i)}   ▾" }
-            }.apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-            setSelection(Wilayas.all.indexOf(prefs.wilaya))
-            minimumHeight = dp(52)
-            background = focusable(Color.argb(60, 255, 255, 255))
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(p: AdapterView<*>?, v: View?, i: Int, id: Long) {
-                    prefs.wilayaId = Wilayas.all[i].id
-                    showPicker()
-                }
-                override fun onNothingSelected(p: AdapterView<*>?) = Unit
-            }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        choice("اختر الولاية", Wilayas.all.map { it.label }, Wilayas.all.indexOf(prefs.wilaya)) {
+            prefs.wilayaId = Wilayas.all[it].id
+            showPicker()
+        }
 
         section("اسم المسجد")
         name = EditText(this).apply {
@@ -96,11 +104,11 @@ class SettingsActivity : Activity() {
         PRAYER_NAMES.forEachIndexed { i, n -> stepper(n, -30..30, true, prefs.adjust(i)) { prefs.setAdjust(i, it) } }
 
         section("تعديل التاريخ الهجري (بالأيام)")
-        val preview = TextView(this)
-        fun show() { preview.text = "اليوم: ${BoardState.hijriDate(System.currentTimeMillis(), prefs.hijriOffset)}" }
+        val hijri = TextView(this)
+        fun show() { hijri.text = "اليوم: ${BoardState.hijriDate(System.currentTimeMillis(), prefs.hijriOffset)}" }
         stepper("الفرق عن تقويم أم القرى", -3..3, true, prefs.hijriOffset) { prefs.hijriOffset = it; show() }
         show()
-        list.addView(preview)
+        list.addView(hijri)
 
         section("الأدعية بين الصلوات")
         stepper("دعاء كل (دقيقة)، و0 للإيقاف", 0..60, false, prefs.duaEvery, 5) { prefs.duaEvery = it }
@@ -108,9 +116,19 @@ class SettingsActivity : Activity() {
         section("أذكار بعد الصلاة")
         stepper("تظهر بعد الإقامة بـ (دقيقة)، و0 للإيقاف", 0..30, false, prefs.adhkarAfter) { prefs.adhkarAfter = it }
 
+        section("آيات قرآنية بين العصر والمغرب")
+        toggle("عرض الآيات", prefs.quranOn) { prefs.quranOn = it }
+        choice("اختر القارئ", listOf("دون صوت") + Reciter.entries.map { "تلاوة ${it.label}" }, prefs.reciter?.let { it.ordinal + 1 } ?: 0) {
+            prefs.reciter = Reciter.entries.getOrNull(it - 1)
+        }
+        choice("ابدأ من سورة", Quran.SURAHS.mapIndexed { i, n -> "${i + 1} - سورة $n" }, Quran.surah(prefs.quranPos)) {
+            prefs.quranPos = Quran.start(it)
+        }
+        stepper("المدة (دقيقة)، و0 حتى قرب المغرب", 0..180, false, prefs.quranMinutes, 10) { prefs.quranMinutes = it }
+
         section("الصوت عند الأذان")
         list.addView(RadioGroup(this).apply {
-            listOf(Prefs.SOUND_ADHAN to "أذان كامل بصوت مشاري العفاسي", Prefs.SOUND_TONE to "نغمة قصيرة", Prefs.SOUND_OFF to "بدون صوت")
+            listOf(Prefs.SOUND_ADHAN to "أذان كامل", Prefs.SOUND_TONE to "نغمة قصيرة", Prefs.SOUND_OFF to "بدون صوت")
                 .forEach { (mode, label) ->
                     addView(RadioButton(context).apply {
                         id = 100 + mode
@@ -123,16 +141,20 @@ class SettingsActivity : Activity() {
             check(100 + prefs.soundMode)
             setOnCheckedChangeListener { _, id -> prefs.soundMode = id - 100 }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        section("صوت المؤذن")
+        val fajrNote = TextView(this).apply { textSize = 14f }
+        fun note() { fajrNote.text = "أذان الفجر: ${prefs.voice.fajrLabel}" }
+        choice("اختر المؤذن", AdhanVoice.entries.map { it.label }, prefs.voice.ordinal) {
+            AdhanService.stop(this)
+            prefs.voice = AdhanVoice.entries[it]
+            note()
+        }
+        note()
+        list.addView(fajrNote)
+
         section("تفعيل الأذان لكل صلاة")
         PRAYERS.forEach { p ->
-            list.addView(Switch(this).apply {
-                text = PRAYER_NAMES[p]
-                textSize = 17f
-                isChecked = prefs.adhanOn(p)
-                minimumHeight = dp(52)
-                background = focusable(Color.TRANSPARENT)
-                setOnCheckedChangeListener { _, v -> prefs.setAdhanOn(p, v) }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            toggle(PRAYER_NAMES[p], prefs.adhanOn(p)) { prefs.setAdhanOn(p, it) }
         }
 
         stepper("قوة صوت الأذان %", 10..100, false, prefs.adhanVolume, 10) { prefs.adhanVolume = it }
@@ -145,14 +167,10 @@ class SettingsActivity : Activity() {
             }, LinearLayout.LayoutParams(MATCH_PARENT, dp(54)).apply { topMargin = dp(8) })
         }
 
-        if (BuildConfig.TV) list.addView(Switch(this).apply {
-            text = "فتح التطبيق تلقائيًا عند تشغيل التلفاز"
-            textSize = 17f
-            isChecked = prefs.autoStart
-            minimumHeight = dp(52)
-            background = focusable(Color.TRANSPARENT)
-            setOnCheckedChangeListener { _, v -> prefs.autoStart = v; if (v) askOverlay() }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (BuildConfig.TV) toggle("فتح التطبيق تلقائيًا عند تشغيل التلفاز", prefs.autoStart) {
+            prefs.autoStart = it
+            if (it) askOverlay()
+        }
 
         list.addView(Button(this).apply {
             style(this)
@@ -216,7 +234,7 @@ class SettingsActivity : Activity() {
         val label = b.text
         b.text = "جارٍ التحضير…"
         thread {
-            val ready = AdhanAudio.ensure(applicationContext)
+            val ready = prefs.voice.ensure(applicationContext)
             runOnUiThread {
                 b.isEnabled = true
                 b.text = label
@@ -261,6 +279,37 @@ class SettingsActivity : Activity() {
     }.also { list.addView(it) }
 
     private fun section(t: String) = text(t, 16f, GOLD).apply { setPadding(0, dp(18), 0, dp(4)) }
+
+    /** قائمة اختيار؛ [save] لا تُستدعى إلا عند تغيير الاختيار. */
+    private fun choice(title: String, items: List<String>, start: Int, save: (Int) -> Unit) {
+        var current = start
+        list.addView(Spinner(this, Spinner.MODE_DIALOG).apply {
+            prompt = title
+            contentDescription = title
+            adapter = object : ArrayAdapter<String>(this@SettingsActivity, android.R.layout.simple_spinner_item, items) {
+                override fun getView(i: Int, v: View?, p: android.view.ViewGroup) =
+                    super.getView(i, v, p).also { (it as TextView).text = "${getItem(i)}   ▾" }
+            }.apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            setSelection(start)
+            minimumHeight = dp(52)
+            background = focusable(Color.argb(60, 255, 255, 255))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, i: Int, id: Long) {
+                    if (i != current) { current = i; save(i) }
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) = Unit
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
+    }
+
+    private fun toggle(label: String, start: Boolean, save: (Boolean) -> Unit) = list.addView(Switch(this).apply {
+        text = label
+        textSize = 17f
+        isChecked = start
+        minimumHeight = dp(52)
+        background = focusable(Color.TRANSPARENT)
+        setOnCheckedChangeListener { _, v -> save(v) }
+    }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
     private fun stepper(label: String, range: IntRange, signed: Boolean, start: Int, step: Int = 1, save: (Int) -> Unit) {
         var v = start
