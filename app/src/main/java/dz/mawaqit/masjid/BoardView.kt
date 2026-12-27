@@ -40,7 +40,7 @@ class BoardView(context: Context) : View(context) {
     private val kufi = Fonts.load(context, R.font.reem_kufi)
     private val naskh = Fonts.load(context, R.font.amiri_bold)
 
-    private val quran = Fonts.load(context, R.font.amiri_quran)
+    private val quranFonts = Riwaya.entries.associateWith { r -> lazy { Fonts.load(context, r.font) } }
 
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val duaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = naskh }
@@ -51,7 +51,7 @@ class BoardView(context: Context) : View(context) {
     private var background: Bitmap? = null
     private var duaLayout: StaticLayout? = null
     private var duaKey = ""
-    private val versePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = quran }
+    private val versePaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private var versePages = emptyList<Pair<Int, StaticLayout>>()
     private var verseKey = ""
     private val gear = RectF()
@@ -260,9 +260,9 @@ class BoardView(context: Context) : View(context) {
         val top = t + if (wide) 108 else 155
         val bottom = b - if (wide) 34 else 88
         val w = rr - l - if (wide) 130 else 100
-        val key = "${v.text}$w$top"
+        val key = "${v.riwaya}${v.text}$w$top"
         if (key != verseKey) {
-            versePages = paginate(v.text, w, bottom - top, if (wide) 56f else 48f)
+            versePages = paginate(v.text, v.riwaya, w, bottom - top, if (wide) 56f else 48f)
             verseKey = key
         }
         val n = versePages.indexOfLast { it.first <= v.progress * v.text.length }.coerceAtLeast(0)
@@ -279,13 +279,15 @@ class BoardView(context: Context) : View(context) {
      * أكبر خط يتسع له المكان حتى [minSize]، ثم تُقسم الآية صفحات تنتقل مع تقدم التلاوة.
      * لكل صفحة تخطيط مستقل فلا يُقصّ منها شيء. يعيد بداية كل صفحة في النص وتخطيطها.
      */
-    internal fun paginate(t: String, w: Float, h: Float, minSize: Float): List<Pair<Int, StaticLayout>> {
+    internal fun paginate(t: String, riwaya: Riwaya, w: Float, h: Float, minSize: Float): List<Pair<Int, StaticLayout>> {
+        versePaint.typeface = quranFonts.getValue(riwaya).value
+        val spacing = riwaya.lineSpacing
         var size = 92f
         var whole: StaticLayout
         do {
             size -= 4
             versePaint.textSize = size
-            whole = layout(t, versePaint, w, VERSE_SPACING)
+            whole = layout(t, versePaint, w, spacing)
         } while (whole.height > h && size > minSize)
         if (whole.height <= h) return listOf(0 to whole)
         val pages = mutableListOf<Pair<Int, StaticLayout>>()
@@ -293,9 +295,9 @@ class BoardView(context: Context) : View(context) {
         while (line < whole.lineCount) {
             val start = whole.getLineStart(line)
             var end = line
-            var page = layout(t.substring(start, whole.getLineEnd(end)), versePaint, w, VERSE_SPACING)
+            var page = layout(t.substring(start, whole.getLineEnd(end)), versePaint, w, spacing)
             while (end + 1 < whole.lineCount) {
-                val more = layout(t.substring(start, whole.getLineEnd(end + 1)), versePaint, w, VERSE_SPACING)
+                val more = layout(t.substring(start, whole.getLineEnd(end + 1)), versePaint, w, spacing)
                 if (more.height > h) break
                 page = more
                 end++
@@ -436,7 +438,6 @@ class BoardView(context: Context) : View(context) {
     }
 
     private companion object {
-        const val VERSE_SPACING = .76f
         const val SIGNATURE = "بن شطة أسامة مهدي"
         val RED = Color.rgb(255, 104, 72)
         val BITMAP_PAINT = Paint(Paint.FILTER_BITMAP_FLAG)

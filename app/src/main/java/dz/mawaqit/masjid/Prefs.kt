@@ -55,6 +55,11 @@ class Prefs(context: Context) {
         get() = Reciter.entries.find { it.name == sp.getString("reciter", null) }
         set(v) = sp.edit().putString("reciter", v?.name).apply()
 
+    /** رواية النص: رواية القارئ، أو المختارة للعرض دون صوت (الافتراضي ورش لأنها رواية أهل الجزائر). */
+    var riwaya: Riwaya
+        get() = reciter?.riwaya ?: stored("riwaya", Riwaya.WARSH)
+        set(v) = sp.edit().putString("riwaya", v.name).apply()
+
     /** مدة العرض بالدقائق، و0 حتى قرب المغرب. */
     var quranMinutes: Int
         get() = sp.getInt("quranMinutes", 0)

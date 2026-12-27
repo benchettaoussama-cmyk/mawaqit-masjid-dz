@@ -14,7 +14,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /** الآية المعروضة، و[progress] ما مضى منها من 0 إلى 1. */
-class Verse(val title: String, val text: String, val source: String, val progress: Float)
+class Verse(val title: String, val text: String, val source: String, val progress: Float, val riwaya: Riwaya)
 
 /** يعرض الآيات بالترتيب ابتداءً من حيث توقف، مع التلاوة أو دونها. كل الدوال تُستدعى من الخيط الرئيسي. */
 class QuranPlayer(
@@ -47,27 +47,29 @@ class QuranPlayer(
             muted = false
             return null
         }
-        val ayahs = Quran.loaded()
+        val ayahs = Quran.loaded(prefs.riwaya)
         if (ayahs == null) {
-            if (!running) { running = true; network.execute { Quran.load(context); handler.post { running = false } } }
+            if (!running) { running = true; network.execute { Quran.load(context, prefs.riwaya); handler.post { running = false } } }
             return null
         }
         if (!running) {
             running = true
             network.execute { dir.deleteRecursively() }
             requestFocus()
-            show(now, Quran.needsBasmala(prefs.quranPos))
+            show(now, basmalaFirst())
         } else if (until in 1..now) next(now)
 
         val pos = prefs.quranPos
         val s = Quran.surah(pos)
-        val text = ayahs[if (basmala) 0 else pos]
+        val withBasmala = !basmala && prefs.reciter?.ownsBasmala == true && Quran.needsBasmala(pos)
+        val text = (if (withBasmala) ayahs[0] + "\n" else "") + ayahs[if (basmala) 0 else pos]
         val p = player
         val progress = if (p != null) runCatching { p.currentPosition.toFloat() / p.duration }.getOrDefault(0f)
             else if (until > shownAt) (now - shownAt).toFloat() / (until - shownAt) else 0f
-        val by = prefs.reciter?.takeIf { audible }?.let { "  •  ${it.label}" } ?: ""
-        return Verse("سورة ${Quran.SURAHS[s]}", text, (if (basmala) "البسملة" else "الآية ${Quran.number(pos)}") + by,
-            progress.coerceIn(0f, 1f))
+        val number = Quran.shownNumber(pos)
+        val by = "  •  ${prefs.riwaya.label}" + (prefs.reciter?.takeIf { audible }?.let { "  •  ${it.label}" } ?: "")
+        return Verse("سورة ${Quran.SURAHS[s]}", text, (if (basmala || number == 0) "البسملة" else "الآية $number") + by,
+            progress.coerceIn(0f, 1f), prefs.riwaya)
     }
 
     /** يوقف الصوت حتى نهاية فترة اليوم، ويستمر عرض الآيات. */
@@ -95,8 +97,10 @@ class QuranPlayer(
     private fun next(now: Long) {
         if (basmala) return show(now, false)
         prefs.quranPos = (prefs.quranPos + 1) % Quran.SIZE
-        show(now, Quran.needsBasmala(prefs.quranPos))
+        show(now, basmalaFirst())
     }
+
+    private fun basmalaFirst() = Quran.needsBasmala(prefs.quranPos) && prefs.reciter?.ownsBasmala != true
 
     private fun show(now: Long, withBasmala: Boolean) {
         releasePlayer()
@@ -161,7 +165,7 @@ class QuranPlayer(
 
     private fun readSilently(ayah: Int) {
         shownAt = System.currentTimeMillis()
-        until = shownAt + readingMs(Quran.loaded()!![ayah])
+        until = shownAt + readingMs(Quran.loaded(prefs.riwaya)!![ayah])
     }
 
     private fun releasePlayer() {

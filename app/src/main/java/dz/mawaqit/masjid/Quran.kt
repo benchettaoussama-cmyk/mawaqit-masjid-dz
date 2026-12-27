@@ -2,7 +2,15 @@ package dz.mawaqit.masjid
 
 import android.content.Context
 
-/** نص المصحف برواية حفص، آية في كل سطر، ورقم الآية هنا من 0 إلى 6235. */
+enum class Riwaya(val label: String, val text: Int, val font: Int, val lineSpacing: Float) {
+    WARSH("ورش", R.raw.warsh, R.font.kfgqpc_warsh, 1f),
+    HAFS("حفص", R.raw.quran, R.font.amiri_quran, .76f),
+}
+
+/**
+ * نص المصحف، مقطع في كل سطر، وفهرسه من 0 إلى 6235. المقاطع بتقسيم حفص في الروايتين لأن ملفات التلاوة مقسمة به،
+ * وفي نص ورش يسبق كل مقطع رقم آيته في مصحف ورش.
+ */
 object Quran {
     const val SIZE = 6236
     val SURAHS = listOf(
@@ -30,14 +38,26 @@ object Quran {
         11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6)
     private val STARTS = COUNTS.runningFold(0) { a, n -> a + n }
 
-    @Volatile private var ayahs: List<String>? = null
+    private class Mushaf(val riwaya: Riwaya, val texts: List<String>, val numbers: List<Int>?)
 
-    /** يُستدعى خارج الخيط الرئيسي أول مرة. */
+    /** الرواية المستعملة فقط، توفيرًا للذاكرة. */
+    @Volatile private var mushaf: Mushaf? = null
+
+    /** يُستدعى خارج الخيط الرئيسي. */
     @Synchronized
-    fun load(context: Context): List<String> = ayahs ?: context.resources.openRawResource(R.raw.quran).bufferedReader()
-        .useLines { l -> l.filter { it.isNotEmpty() && it[0] != '#' }.toList() }.also { ayahs = it }
+    fun load(context: Context, riwaya: Riwaya): List<String> {
+        loaded(riwaya)?.let { return it }
+        val lines = context.resources.openRawResource(riwaya.text).bufferedReader()
+            .useLines { l -> l.filter { it.isNotEmpty() && it[0] != '#' }.toList() }
+        return (if (riwaya == Riwaya.HAFS) Mushaf(riwaya, lines, null)
+            else Mushaf(riwaya, lines.map { it.substringAfter('|') }, lines.map { it.substringBefore('|').toInt() }))
+            .also { mushaf = it }.texts
+    }
 
-    fun loaded(): List<String>? = ayahs
+    fun loaded(riwaya: Riwaya): List<String>? = mushaf?.takeIf { it.riwaya == riwaya }?.texts
+
+    /** رقم الآية كما في مصحف الرواية المحمّلة، و0 لبسملة الفاتحة عند ورش. */
+    fun shownNumber(ayah: Int): Int = mushaf?.numbers?.get(ayah) ?: number(ayah)
 
     /** فهرس السورة من 0 إلى 113. */
     fun surah(ayah: Int): Int = STARTS.indexOfLast { it <= ayah }
@@ -48,10 +68,18 @@ object Quran {
     fun needsBasmala(ayah: Int): Boolean = surah(ayah).let { it != 0 && it != 8 && start(it) == ayah }
 }
 
-enum class Reciter(val label: String, private val folder: String) {
-    MUAIQLY("ماهر المعيقلي", "Maher_AlMuaiqly_64kbps"),
-    JUHANY("عبد الله عواد الجهني", "Abdullaah_3awwaad_Al-Juhaynee_128kbps"),
-    MINSHAWI("محمد صديق المنشاوي", "Minshawy_Murattal_128kbps");
+enum class Reciter(
+    val label: String,
+    val riwaya: Riwaya,
+    private val folder: String,
+    /** تسجيل أول السورة يبدأ بالبسملة. */
+    val ownsBasmala: Boolean = false,
+) {
+    YASSIN("ياسين الجزائري", Riwaya.WARSH, "warsh/warsh_yassin_al_jazaery_64kbps", true),
+    DOSARY("إبراهيم الدوسري", Riwaya.WARSH, "warsh/warsh_ibrahim_aldosary_128kbps"),
+    MUAIQLY("ماهر المعيقلي", Riwaya.HAFS, "Maher_AlMuaiqly_64kbps"),
+    JUHANY("عبد الله عواد الجهني", Riwaya.HAFS, "Abdullaah_3awwaad_Al-Juhaynee_128kbps"),
+    MINSHAWI("محمد صديق المنشاوي", Riwaya.HAFS, "Minshawy_Murattal_128kbps");
 
     fun file(ayah: Int) = "%03d%03d.mp3".format(java.util.Locale.ROOT, Quran.surah(ayah) + 1, Quran.number(ayah))
     fun url(ayah: Int) = "https://everyayah.com/data/$folder/${file(ayah)}"

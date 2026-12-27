@@ -118,8 +118,12 @@ class SettingsActivity : Activity() {
 
         section("آيات قرآنية بين العصر والمغرب")
         toggle("عرض الآيات", prefs.quranOn) { prefs.quranOn = it }
-        choice("اختر القارئ", listOf("دون صوت") + Reciter.entries.map { "تلاوة ${it.label}" }, prefs.reciter?.let { it.ordinal + 1 } ?: 0) {
-            prefs.reciter = Reciter.entries.getOrNull(it - 1)
+        val silent = Riwaya.entries
+        choice("اختر الرواية والقارئ", silent.map { "رواية ${it.label} - دون صوت" } +
+            Reciter.entries.map { "رواية ${it.riwaya.label} - ${it.label}" },
+            prefs.reciter?.let { it.ordinal + silent.size } ?: prefs.riwaya.ordinal) {
+            prefs.reciter = Reciter.entries.getOrNull(it - silent.size)
+            if (it < silent.size) prefs.riwaya = silent[it]
         }
         choice("ابدأ من سورة", Quran.SURAHS.mapIndexed { i, n -> "${i + 1} - سورة $n" }, Quran.surah(prefs.quranPos)) {
             prefs.quranPos = Quran.start(it)
