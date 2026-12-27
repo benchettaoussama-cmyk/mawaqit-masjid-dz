@@ -110,7 +110,7 @@ class SettingsActivity : Activity() {
 
         section("الصوت عند الأذان")
         list.addView(RadioGroup(this).apply {
-            listOf(Prefs.SOUND_ADHAN to "أذان المدينة المنورة", Prefs.SOUND_TONE to "نغمة قصيرة", Prefs.SOUND_OFF to "بدون صوت")
+            listOf(Prefs.SOUND_ADHAN to "أذان كامل بصوت مشاري العفاسي", Prefs.SOUND_TONE to "نغمة قصيرة", Prefs.SOUND_OFF to "بدون صوت")
                 .forEach { (mode, label) ->
                     addView(RadioButton(context).apply {
                         id = 100 + mode
@@ -123,12 +123,15 @@ class SettingsActivity : Activity() {
             check(100 + prefs.soundMode)
             setOnCheckedChangeListener { _, id -> prefs.soundMode = id - 100 }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        list.addView(Button(this).apply {
-            text = "تجربة صوت الأذان / إيقافه"
-            textSize = 16f
-            style(this)
-            setOnClickListener { tryAdhan(this) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(54)))
+        stepper("قوة صوت الأذان %", 10..100, false, prefs.adhanVolume, 10) { prefs.adhanVolume = it }
+        listOf(DHUHR to "تجربة الأذان / إيقافه", FAJR to "تجربة أذان الفجر / إيقافه").forEach { (prayer, label) ->
+            list.addView(Button(this).apply {
+                text = label
+                textSize = 16f
+                style(this)
+                setOnClickListener { tryAdhan(this, prayer) }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, dp(54)).apply { topMargin = dp(8) })
+        }
 
         if (BuildConfig.TV) list.addView(Switch(this).apply {
             text = "فتح التطبيق تلقائيًا عند تشغيل التلفاز"
@@ -195,7 +198,7 @@ class SettingsActivity : Activity() {
         items.requestFocus()
     }
 
-    private fun tryAdhan(b: Button) {
+    private fun tryAdhan(b: Button, prayer: Int) {
         if (AdhanService.playing) return AdhanService.stop(this)
         b.isEnabled = false
         val label = b.text
@@ -207,7 +210,7 @@ class SettingsActivity : Activity() {
                 b.text = label
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (!ready) Toast.makeText(this, "تعذّر تنزيل الأذان. تأكد من الاتصال بالإنترنت", Toast.LENGTH_LONG).show()
-                else AdhanService.start(this, DHUHR)
+                else AdhanService.start(this, prayer)
             }
         }
     }

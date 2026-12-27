@@ -6,31 +6,35 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+private const val SOURCE = "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/b9180a2bb769f74cff8e378ef2cc7aaf8db5cd5b/"
+
 /**
- * أذان المسجد النبوي بالمدينة المنورة. لا تُنشر التسجيلات مع التطبيق لأن أصحابها لم يعلنوا رخصة لها،
+ * أذان كامل بصوت مشاري العفاسي. لا تُنشر التسجيلات مع التطبيق لأن أصحابها لم يعلنوا رخصة لها،
  * بل تُنزَّل مرة واحدة من مصدرها وتُحفظ على الجهاز بعد التحقق من بصمتها.
  */
-enum class AdhanAudio(private val url: String, private val sha256: String) {
+enum class AdhanAudio(private val path: String, private val sha256: String) {
     REGULAR(
-        "https://raw.githubusercontent.com/meypod/audio_files/99f81f1d397d45d3efb111a739ed99814b63f256/adhan/masjid_an_nabawi.mp3",
-        "69342662e320b5dcace867f4b3b30ab8214cfc74df384e0769c5317fb998689b",
+        "Mishary_Rashid_Alafasy_2_-_Kuwait_%28%D9%85%D8%B4%D8%A7%D8%B1%D9%8A_%D8%B1%D8%A7%D8%B4%D8%" +
+            "AF_%D8%A7%D9%84%D8%B9%D9%81%D8%A7%D8%B3%D9%8A_-_%D8%A7%D9%84%D9%83%D9%88%D9%8A%D8%AA%29.mp" +
+            "3",
+        "7161bae897a2aa49cc1f68716cb0f7cdb916fef167202ec2004dca5f5f65cb9f",
     ),
 
     /** أذان الفجر فيه «الصلاة خير من النوم». */
     FAJR_ADHAN(
-        "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/b9180a2bb769f74cff8e378ef2cc7aaf8db5cd5b/" +
-            "Adhan_Fajr_Al_Haram_Al_Madani_%28%D8%A3%D8%B0%D8%A7%D9%86_%D8%A7%D9%84%D9%81%D8%AC%D8%B1_" +
-            "%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D8%AF%D9%86%D9%8A%29.mp3",
-        "0df433d909388b11a4fe556f8f76786cc2349fcab5b49b7d14df0496ed4f3f2f",
+        "Mishary_Rashid_Alafasy_4_-_Fajr_Kuwait_%28%D9%85%D8%B4%D8%A7%D8%B1%D9%8A_%D8%B1%D8%A7%D8%B" +
+            "4%D8%AF_%D8%A7%D9%84%D8%B9%D9%81%D8%A7%D8%B3%D9%8A_-_%D9%81%D8%AC%D8%B1_%D8%A7%D9%84%D9%83" +
+            "%D9%88%D9%8A%D8%AA%29.mp3",
+        "c2e006d86ef5885848032679a2d33a3fe418342c4f571cafa0a576afd518b18f",
     );
 
     /** null إذا لم يُنزَّل بعد. */
     fun file(context: Context): File? = target(context).takeIf { it.exists() }
 
-    private fun target(context: Context) = File(context.noBackupFilesDir, "adhan_$name.mp3")
+    private fun target(context: Context) = File(context.noBackupFilesDir, "adhan_${sha256.take(12)}.mp3")
 
     private fun download(context: Context) {
-        val con = URL(url).openConnection() as HttpURLConnection
+        val con = URL(SOURCE + path).openConnection() as HttpURLConnection
         con.connectTimeout = 15000
         con.readTimeout = 30000
         try {
@@ -54,8 +58,15 @@ enum class AdhanAudio(private val url: String, private val sha256: String) {
 
         /** يُستدعى خارج الخيط الرئيسي. */
         @Synchronized
-        fun ensure(context: Context): Boolean = entries.map { a ->
-            a.file(context) != null || runCatching { a.download(context) }.isSuccess
-        }.all { it }
+        fun ensure(context: Context): Boolean {
+            val ok = entries.map { a -> a.file(context) != null || runCatching { a.download(context) }.isSuccess }.all { it }
+            if (ok) { // تسجيلات الإصدارات السابقة
+                val keep = entries.map { it.target(context).name }
+                context.noBackupFilesDir.listFiles { f -> f.name.startsWith("adhan_") && f.name !in keep }?.forEach { it.delete() }
+            }
+            return ok
+        }
+
+        fun ready(context: Context) = entries.all { it.file(context) != null }
     }
 }

@@ -51,7 +51,8 @@ class BoardState(
                 "${HIJRI[ic.get(android.icu.util.Calendar.MONTH)]} ${ic.get(android.icu.util.Calendar.YEAR)}"
         }
 
-        fun at(now: Long, prefs: Prefs, repo: TimesRepository, playing: Boolean = false): BoardState {
+        fun at(now: Long, prefs: Prefs, repo: TimesRepository, playing: Boolean = false,
+               audioReady: Boolean = true): BoardState {
             val c = algeriaCalendar(now)
             val sec = c.get(Calendar.HOUR_OF_DAY) * 3600 + c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)
             val dow = c.get(Calendar.DAY_OF_WEEK)
@@ -130,8 +131,9 @@ class BoardState(
                 panelTitle = title,
                 panelValue = value,
                 iqama = (0..5).map { prefs.iqama(it) },
-                status = if (playing) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت الأذان" else "المس الشاشة لإيقاف صوت الأذان")
+                status = if (playing) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت الأذان" else "◼  المس هنا لإيقاف صوت الأذان")
                     else if (phase == Phase.IQAMA || phase == Phase.PRAYING) "الرجاء إغلاق الهاتف"
+                    else if (!audioReady) "صوت الأذان لم يُنزَّل بعد، تأكد من الاتصال بالإنترنت"
                     else "ولاية ${prefs.wilaya.name}  •  $source",
                 iqamaLeft = iqamaLeft,
                 dua = dua,

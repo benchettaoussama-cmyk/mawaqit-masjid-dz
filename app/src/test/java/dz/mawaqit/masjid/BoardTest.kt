@@ -115,14 +115,38 @@ class BoardTest {
     }
 
     @Test fun serviceShowsNotificationAndStops() {
+        prefs.soundMode = Prefs.SOUND_TONE
         val c = Robolectric.buildService(AdhanService::class.java,
             android.content.Intent().putExtra("prayer", MAGHRIB)).create().startCommand(0, 1)
-        assertTrue(AdhanService.playing) // لم يُنزَّل الملف: نغمة بديلة
+        assertTrue(AdhanService.playing)
         assertNotNull(shadowOf(c.get()).lastForegroundNotification)
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
         assertTrue(shadowOf(c.get()).isStoppedBySelf)
         c.destroy()
         assertFalse(AdhanService.playing)
+    }
+
+    @Test fun adhanUsesFullVolumeThenRestoresIt() {
+        // ملف وهمي في مكان الأذان: يكفي لاختبار الصوت والتوقف
+        val f = AdhanAudio::class.java.getDeclaredMethod("target", Context::class.java).apply { isAccessible = true }
+            .invoke(AdhanAudio.REGULAR, ctx) as File
+        f.writeBytes(byteArrayOf(1))
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(f.path),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(257_000, 0))
+        val am = ctx.getSystemService(android.media.AudioManager::class.java)
+        val stream = if (BuildConfig.TV) android.media.AudioManager.STREAM_MUSIC else android.media.AudioManager.STREAM_ALARM
+        am.setStreamVolume(stream, 2, 0)
+        val c = Robolectric.buildService(AdhanService::class.java, android.content.Intent().putExtra("prayer", ASR))
+            .create().startCommand(0, 1)
+        assertEquals(am.getStreamMaxVolume(stream), am.getStreamVolume(stream))
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        main.idleFor(java.time.Duration.ofSeconds(250))
+        assertFalse("لا يتوقف قبل نهايته", shadowOf(c.get()).isStoppedBySelf)
+        main.idleFor(java.time.Duration.ofSeconds(10))
+        assertTrue(shadowOf(c.get()).isStoppedBySelf)
+        c.destroy()
+        assertEquals(2, am.getStreamVolume(stream))
+        f.delete()
     }
 
     @Test fun rejectsWrongAudio() {

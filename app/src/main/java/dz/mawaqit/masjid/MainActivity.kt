@@ -28,7 +28,8 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-            val s = BoardState.at(now, prefs, repo, AdhanService.playing)
+            val s = BoardState.at(now, prefs, repo, AdhanService.playing,
+                prefs.soundMode != Prefs.SOUND_ADHAN || AdhanAudio.ready(this@MainActivity))
             board.state = s
             if (lastPhase != null && lastPhase != s.phase && prefs.soundMode != Prefs.SOUND_OFF) {
                 if (s.phase == Phase.ADHAN) {
@@ -50,7 +51,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        board = BoardView(this).apply { onSettings = ::openSettings; onTap = ::stopAdhan }
+        board = BoardView(this).apply { onSettings = ::openSettings; onStatus = { stopAdhan() } }
         setContentView(board)
         if (BuildConfig.TV) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         if (!prefs.configured && savedInstanceState == null) openSettings()

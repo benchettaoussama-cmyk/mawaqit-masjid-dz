@@ -33,6 +33,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("soundMode", if (sp.getBoolean("sound", true)) SOUND_ADHAN else SOUND_OFF)
         set(v) = sp.edit().putInt("soundMode", v).apply()
 
+    /** نسبة من أقصى صوت الجهاز؛ يعود الصوت كما كان بعد الأذان. */
+    var adhanVolume: Int
+        get() = sp.getInt("adhanVolume", 100)
+        set(v) = sp.edit().putInt("adhanVolume", v).apply()
+
     /** وقت آخر أذان شُغّل. */
     var lastAdhan: Long
         get() = sp.getLong("lastAdhan", 0)

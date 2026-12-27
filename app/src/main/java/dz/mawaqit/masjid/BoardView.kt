@@ -22,8 +22,8 @@ class BoardView(context: Context) : View(context) {
         }
     var onSettings: () -> Unit = {}
 
-    /** تعيد true إذا استُهلكت اللمسة (إيقاف الأذان). */
-    var onTap: () -> Boolean = { false }
+    /** لمس سطر الحالة أسفل الشاشة؛ يوقف الأذان. بقية الشاشة لا توقفه حتى لا يُقطع بلمسة عابرة. */
+    var onStatus: () -> Unit = {}
 
     private val cairo = Fonts.load(context, R.font.cairo_bold)
     private val kufi = Fonts.load(context, R.font.reem_kufi)
@@ -39,6 +39,7 @@ class BoardView(context: Context) : View(context) {
     private var duaLayout: StaticLayout? = null
     private var duaKey = ""
     private val gear = RectF()
+    private val statusArea = RectF()
     private val r = RectF()
 
     init { isClickable = true }
@@ -64,6 +65,8 @@ class BoardView(context: Context) : View(context) {
         canvas.scale(scale, scale)
         if (portrait) drawPortrait(canvas, s) else drawLandscape(canvas, s)
         canvas.restore()
+        val sy = if (portrait) 1810f else 1042f
+        statusArea.set(dx + (dw / 2 - 480) * scale, dy + (sy - 45) * scale, dx + (dw / 2 + 480) * scale, dy + (sy + 45) * scale)
         gear.set(dx, dy, dx + 150 * scale, dy + 150 * scale)
     }
 
@@ -338,7 +341,9 @@ class BoardView(context: Context) : View(context) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> downOnGear = gear.contains(e.x, e.y)
-            MotionEvent.ACTION_UP -> if (!onTap() && downOnGear && gear.contains(e.x, e.y)) performClick()
+            MotionEvent.ACTION_UP ->
+                if (downOnGear && gear.contains(e.x, e.y)) performClick()
+                else if (statusArea.contains(e.x, e.y)) onStatus()
         }
         return true
     }
