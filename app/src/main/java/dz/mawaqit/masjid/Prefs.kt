@@ -33,6 +33,13 @@ class Prefs(context: Context) {
         get() = sp.getInt("soundMode", if (sp.getBoolean("sound", true)) SOUND_ADHAN else SOUND_OFF)
         set(v) = sp.edit().putInt("soundMode", v).apply()
 
+    /** تفعيل الصوت لكل صلاة على حدة. */
+    fun adhanOn(p: Int): Boolean = sp.getBoolean("adhanOn$p", true)
+    fun setAdhanOn(p: Int, v: Boolean) = sp.edit().putBoolean("adhanOn$p", v).apply()
+
+    /** هل يصدر صوت لهذه الصلاة؟ */
+    fun soundFor(p: Int): Boolean = soundMode != SOUND_OFF && adhanOn(p)
+
     /** نسبة من أقصى صوت الجهاز؛ يعود الصوت كما كان بعد الأذان. */
     var adhanVolume: Int
         get() = sp.getInt("adhanVolume", 100)

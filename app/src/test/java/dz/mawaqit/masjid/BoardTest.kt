@@ -84,9 +84,12 @@ class BoardTest {
 
     @Test fun nextAlarm() {
         fun ms(d: Int, h: Int, m: Int) = algeriaCalendar(0).apply { clear(); set(2026, Calendar.DECEMBER, d, h, m, 0) }.timeInMillis
-        assertEquals(ASR to ms(27, 15, 13), AdhanScheduler.next(ms(27, 13, 0), repo))
-        assertEquals(MAGHRIB to ms(27, 17, 34), AdhanScheduler.next(ms(27, 15, 13), repo))
-        assertEquals(FAJR, AdhanScheduler.next(ms(27, 23, 0), repo).first)
+        assertEquals(ASR to ms(27, 15, 13), AdhanScheduler.next(ms(27, 13, 0), repo) { true })
+        assertEquals(MAGHRIB to ms(27, 17, 34), AdhanScheduler.next(ms(27, 15, 13), repo) { true })
+        assertEquals(FAJR, AdhanScheduler.next(ms(27, 23, 0), repo) { true }!!.first)
+        assertEquals(ISHA to ms(27, 18, 58), AdhanScheduler.next(ms(27, 13, 0), repo) { it != ASR && it != MAGHRIB })
+        assertEquals("غدًا", ISHA, AdhanScheduler.next(ms(27, 23, 0), repo) { it == ISHA }!!.first)
+        assertNull(AdhanScheduler.next(ms(27, 13, 0), repo) { false })
     }
 
     @Test fun alarmIsScheduledOnlyWhenSoundIsOn() {
@@ -99,6 +102,19 @@ class BoardTest {
         prefs.soundMode = Prefs.SOUND_OFF
         AdhanScheduler.schedule(ctx)
         assertEquals(0, am.scheduledAlarms.size)
+    }
+
+    @Test fun disabledPrayerIsSilent() {
+        prefs.configured = true
+        prefs.setAdhanOn(FAJR, false)
+        val app = shadowOf(ctx as android.app.Application)
+        AdhanService.adhan(ctx, FAJR, 1)
+        assertNull(app.nextStartedService)
+        AdhanService.adhan(ctx, DHUHR, 2)
+        assertNotNull(app.nextStartedService)
+        PRAYERS.forEach { prefs.setAdhanOn(it, false) }
+        AdhanScheduler.schedule(ctx)
+        assertEquals(0, shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).scheduledAlarms.size)
     }
 
     @Test fun alarmStartsAdhanOnce() {
@@ -223,10 +239,10 @@ class BoardTest {
         }
     }
 
-    @Test @Config(qualifiers = "w411dp-h2600dp-xhdpi")
+    @Test @Config(qualifiers = "w411dp-h2900dp-xhdpi")
     fun settingsScreen() {
         val a = Robolectric.buildActivity(SettingsActivity::class.java).setup()
-        save(a.get().window.decorView, 822, 3000, "settings")
+        save(a.get().window.decorView, 822, 5200, "settings")
         a.pause()
         assertTrue(prefs.configured)
         assertEquals("مسجد عمر بن الخطاب - بوعنداس مركز", prefs.mosqueName)

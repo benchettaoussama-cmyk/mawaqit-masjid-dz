@@ -163,7 +163,7 @@ class AdhanService : Service() {
         /** المنبه والشاشة المفتوحة يطلبان الأذان نفسه؛ [at] يمنع تكراره. */
         fun adhan(context: Context, prayer: Int, at: Long) {
             val prefs = Prefs(context)
-            if (prefs.soundMode == Prefs.SOUND_OFF || prefs.lastAdhan == at) return
+            if (!prefs.soundFor(prayer) || prefs.lastAdhan == at) return
             prefs.lastAdhan = at
             start(context, prayer)
         }

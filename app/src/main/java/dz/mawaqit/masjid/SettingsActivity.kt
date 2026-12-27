@@ -123,6 +123,18 @@ class SettingsActivity : Activity() {
             check(100 + prefs.soundMode)
             setOnCheckedChangeListener { _, id -> prefs.soundMode = id - 100 }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        section("تفعيل الأذان لكل صلاة")
+        PRAYERS.forEach { p ->
+            list.addView(Switch(this).apply {
+                text = PRAYER_NAMES[p]
+                textSize = 17f
+                isChecked = prefs.adhanOn(p)
+                minimumHeight = dp(52)
+                background = focusable(Color.TRANSPARENT)
+                setOnCheckedChangeListener { _, v -> prefs.setAdhanOn(p, v) }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+
         stepper("قوة صوت الأذان %", 10..100, false, prefs.adhanVolume, 10) { prefs.adhanVolume = it }
         listOf(DHUHR to "تجربة الأذان / إيقافه", FAJR to "تجربة أذان الفجر / إيقافه").forEach { (prayer, label) ->
             list.addView(Button(this).apply {

@@ -10,8 +10,8 @@ import java.util.Calendar
 
 /** يضبط منبهًا للأذان القادم حتى يُسمع والتطبيق مغلق. */
 object AdhanScheduler {
-    /** الصلاة القادمة بعد [now] ووقتها. */
-    fun next(now: Long, repo: TimesRepository): Pair<Int, Long> {
+    /** الصلاة القادمة بعد [now] التي فُعّل صوتها ووقتها، أو null إذا عُطّلت كلها. */
+    fun next(now: Long, repo: TimesRepository, enabled: (Int) -> Boolean): Pair<Int, Long>? {
         val midnight = algeriaCalendar(now).apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
@@ -19,22 +19,23 @@ object AdhanScheduler {
             val times = repo.day(midnight).times
             PRAYERS.forEach { p ->
                 val at = midnight.timeInMillis + times[p] * 60_000L
-                if (at > now) return p to at
+                if (at > now && enabled(p)) return p to at
             }
             midnight.add(Calendar.DAY_OF_MONTH, 1)
         }
-        error("لا توجد صلاة قادمة")
+        return null
     }
 
     fun schedule(context: Context) {
         val prefs = Prefs(context)
         val am = context.getSystemService(AlarmManager::class.java)
-        val (prayer, at) = next(System.currentTimeMillis(), TimesRepository(prefs))
+        val next = if (prefs.configured) next(System.currentTimeMillis(), TimesRepository(prefs), prefs::soundFor) else null
+        val at = next?.second ?: 0
         val pi = PendingIntent.getBroadcast(context, 1,
             Intent(context, AdhanReceiver::class.java).setAction(AdhanReceiver.ACTION)
-                .putExtra("prayer", prayer).putExtra("at", at),
+                .putExtra("prayer", next?.first ?: DHUHR).putExtra("at", at),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        if (prefs.soundMode == Prefs.SOUND_OFF || !prefs.configured) return am.cancel(pi)
+        if (next == null) return am.cancel(pi)
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms())
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)

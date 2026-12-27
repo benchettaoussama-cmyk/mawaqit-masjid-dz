@@ -31,7 +31,7 @@ class MainActivity : Activity() {
             val s = BoardState.at(now, prefs, repo, AdhanService.playing,
                 prefs.soundMode != Prefs.SOUND_ADHAN || AdhanAudio.ready(this@MainActivity))
             board.state = s
-            if (lastPhase != null && lastPhase != s.phase && prefs.soundMode != Prefs.SOUND_OFF) {
+            if (lastPhase != null && lastPhase != s.phase && prefs.soundFor(s.active)) {
                 if (s.phase == Phase.ADHAN) {
                     val at = algeriaCalendar(now).apply { set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
                     AdhanService.adhan(this@MainActivity, s.active, at)
