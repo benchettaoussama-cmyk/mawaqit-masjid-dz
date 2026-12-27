@@ -1,0 +1,13 @@
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#F3D35B</item>
+        <item name="android:colorPrimary">#0B5E66</item>
+        <item name="android:windowBackground">@drawable/bg</item>
+        <item name="android:fontFamily">@font/cairo_bold</item>
+        <item name="android:statusBarColor">#052E33</item>
+        <item name="android:navigationBarColor">#052E33</item>
+    </style>
+    <style name="AppTheme.Fullscreen">
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>
