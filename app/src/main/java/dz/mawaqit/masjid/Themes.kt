@@ -40,6 +40,7 @@ enum class Palette(
 /** زخرفة الخلفية. */
 enum class Pattern(val label: String) {
     KHATAM("نجوم ثمانية"),
+    ALGERIAN("زليج جزائري ملوّن"),
     ZELLIGE("زليج مغربي"),
     GIRIH("شبكة سداسية مشرقية"),
     MUQARNAS("أقواس متراكبة"),

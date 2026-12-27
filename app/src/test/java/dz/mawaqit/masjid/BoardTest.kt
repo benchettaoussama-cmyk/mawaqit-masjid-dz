@@ -204,7 +204,7 @@ class BoardTest {
         assertTrue(a[0].startsWith("بِسۡمِ"))
         assertEquals(113, Division.KUFI.surah(6235))
         assertEquals(6, Division.KUFI.number(6235))
-        assertEquals("Maher_AlMuaiqly_64kbps/002255.mp3", Reciter.MUAIQLY.path(Division.KUFI.start(1) + 254))
+        assertEquals("https://everyayah.com/data/Maher_AlMuaiqly_64kbps/002255.mp3", Reciter.MUAIQLY.url(Division.KUFI.start(1) + 254))
         assertFalse(Division.KUFI.needsBasmala(0))
         assertTrue(Division.KUFI.needsBasmala(7))
         assertFalse(Division.KUFI.needsBasmala(8))
@@ -332,9 +332,9 @@ class BoardTest {
         assertTrue(m.basmala.startsWith("بِسْمِ"))
         val kufi = Quran.load(ctx, Riwaya.WARSH, Division.KUFI).texts
         assertEquals("«ألم» و«ذلك الكتاب» آية واحدة", kufi[7] + " " + kufi[8], m.texts[7])
-        assertTrue(r.path(7), r.path(7).endsWith("Abdul_Basit_128kbps/002001.mp3"))
-        assertTrue(r.path(d.start(1) + 284).endsWith("/002285.mp3"))
-        assertTrue(r.path(d.start(113) + 5).endsWith("/114006.mp3"))
+        assertTrue(r.url(7), r.url(7).endsWith("Abdul_Basit_128kbps/002001.mp3"))
+        assertTrue(r.url(d.start(1) + 284).endsWith("/002285.mp3"))
+        assertTrue(r.url(d.start(113) + 5).endsWith("/114006.mp3"))
         // مواضع يختلف فيها تقسيم التسجيل عن المصحف
         val sh = d.start(25)
         fun bare(t: String) = t.filter { it.isLetter() || it == ' ' }
@@ -350,6 +350,24 @@ class BoardTest {
         assertEquals(7, Quran.convert(ctx, 7, d, Division.KUFI))
         assertEquals(d.start(66), Quran.convert(ctx, Division.KUFI.start(66), Division.KUFI, d))
         assertEquals(6235, Quran.convert(ctx, 6213, d, Division.KUFI))
+    }
+
+    @Test fun husaryUsesTheRightSource() {
+        val d = Division.KUFI
+        val r = Reciter.HUSARY
+        fun u(s: Int, a: Int) = r.url(d.start(s - 1) + a - 1)
+        assertTrue(r.basmalaUrl().endsWith("/01.zip/001001.mp3"))
+        assertTrue(u(2, 141).endsWith("/01.zip/002141.mp3"))
+        assertTrue(u(2, 142).endsWith("/02.zip/002142.mp3"))
+        assertTrue(u(114, 5).endsWith("/30.zip/114005.mp3"))
+        // الأحقاف 15: ملفها برواية حفص، فتُقتطع من التسجيل الكامل
+        assertTrue(u(46, 15).endsWith("/r3/046.mp3#3647920-4451360/11254242"))
+        assertEquals(37, HusaryWarsh.REPLACED.size)
+        for ((k, cut) in HusaryWarsh.REPLACED) {
+            assertTrue("$k", k % 1000 in 1..d.start(k / 1000).let { it - d.start(k / 1000 - 1) })
+            assertTrue("$k", cut.last - cut.first in 4000..110000)
+            assertTrue(u(k / 1000, k % 1000).contains("/r3/%03d.mp3#".format(k / 1000)))
+        }
     }
 
     @Test fun changingReciterKeepsThePlace() {
@@ -387,6 +405,14 @@ class BoardTest {
         val pat = Pattern.entries[i % Pattern.entries.size]
         save(BoardView(ctx).apply { setTheme(p, pat); state = at(27, 13, 39, 49) }, 1920, 1080, "theme-$p")
         save(BoardView(ctx).apply { setTheme(p, pat); state = at(27, 15, 20, 5) }, 1920, 1080, "theme-$p-iqama")
+    }
+
+    @Test fun algerianZellij() = Palette.entries.forEach { p ->
+        val v = BoardView(ctx).apply { setTheme(p, Pattern.ALGERIAN); state = at(27, 13, 39, 49) }
+        save(v, 1920, 1080, "zellij-$p")
+        if (p == Palette.EMERALD || p == Palette.SAND) save(v, 1080, 2340, "zellij-$p-portrait")
+        v.state = at(27, 14, 0, 5)
+        if (p == Palette.LAPIS) save(v, 1920, 1080, "zellij-dua")
     }
 
     @Test fun setifMosques() {

@@ -137,6 +137,7 @@ enum class Reciter(
     /** تسجيل البسملة بصوت القارئ. */
     private val basmala: String = "$folder/001001.mp3",
 ) {
+    HUSARY("محمود خليل الحصري", Riwaya.WARSH, ""),
     ABDULBASIT("عبد الباسط عبد الصمد", Riwaya.WARSH, "warsh/warsh_Abdul_Basit_128kbps", Division.MADANI,
         basmala = "Abdul_Basit_Murattal_64kbps/001001.mp3"),
     YASSIN("ياسين الجزائري", Riwaya.WARSH, "warsh/warsh_yassin_al_jazaery_64kbps", ownsBasmala = true),
@@ -145,7 +146,14 @@ enum class Reciter(
     JUHANY("عبد الله عواد الجهني", Riwaya.HAFS, "Abdullaah_3awwaad_Al-Juhaynee_128kbps"),
     MINSHAWI("محمد صديق المنشاوي", Riwaya.HAFS, "Minshawy_Murattal_128kbps");
 
-    /** مسار الملف في everyayah.com. */
-    fun path(ayah: Int) = "%s/%03d%03d.mp3".format(java.util.Locale.ROOT, folder, division.surah(ayah) + 1, division.number(ayah))
-    fun basmalaPath() = basmala
+    /** رابط تلاوة الآية، وقد ينتهي بجزء من الملف (انظر [QuranPlayer.download]). */
+    fun url(ayah: Int): String =
+        if (this == HUSARY) HusaryWarsh.url(ayah)
+        else "%s%s/%03d%03d.mp3".format(java.util.Locale.ROOT, EVERY_AYAH, folder, division.surah(ayah) + 1, division.number(ayah))
+
+    fun basmalaUrl(): String = if (this == HUSARY) url(0) else EVERY_AYAH + basmala
+
+    private companion object {
+        const val EVERY_AYAH = "https://everyayah.com/data/"
+    }
 }

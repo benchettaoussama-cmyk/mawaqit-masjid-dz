@@ -22,11 +22,13 @@ class BoardView(context: Context) : View(context) {
         }
     private var th = Palette.EMERALD
     private var pattern = Pattern.KHATAM
+    private var frame: Shader? = null
 
     fun setTheme(palette: Palette, pattern: Pattern) {
         if (palette == th && pattern == this.pattern) return
         th = palette
         this.pattern = pattern
+        frame = Ornaments.frame(pattern)
         onSizeChanged(width, height, width, height)
         invalidate()
     }
@@ -79,6 +81,12 @@ class BoardView(context: Context) : View(context) {
         canvas.save()
         canvas.translate(dx, dy)
         canvas.scale(scale, scale)
+        if (frame != null) {
+            // خلف السطور المكتوبة على البلاط مباشرة
+            val side = dx / scale + 1
+            if (portrait) { veil(canvas, 45f, 215f, side, dw); veil(canvas, 1690f, 1920f, side, dw) }
+            else { veil(canvas, 0f, 148f, side, dw); veil(canvas, 1000f, 1084f, side, dw) }
+        }
         if (portrait) drawPortrait(canvas, s) else drawLandscape(canvas, s)
         canvas.restore()
         val sy = if (portrait) 1810f else 1042f
@@ -196,6 +204,7 @@ class BoardView(context: Context) : View(context) {
         val cx = (l + rr) / 2
         val wide = rr - l > 1200
         r.set(l, t, rr, b)
+        tiled { c.drawRoundRect(r, 40f, 40f, line) }
         fill.color = th.panel
         c.drawRoundRect(r, 40f, 40f, fill)
         line.color = th.accent
@@ -344,8 +353,31 @@ class BoardView(context: Context) : View(context) {
     private fun iqamaText(s: BoardState, p: Int) =
         if (p == DHUHR && s.isJumua) "خطبة وصلاة الجمعة" else "الإقامة بعد ${s.iqama[p]} د"
 
+    private fun veil(c: Canvas, t: Float, b: Float, side: Float, w: Float) {
+        val color = if (th.light) th.middle else th.edge
+        fill.color = Color.BLACK
+        fill.shader = LinearGradient(0f, t, 0f, b, intArrayOf(alpha(color, 0), alpha(color, 228), alpha(color, 228), alpha(color, 0)),
+            floatArrayOf(0f, .22f, .78f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(-side, t, w + side, b, fill)
+        fill.shader = null
+    }
+
+    /** إطار من الزليج خلف حدود الشكل، للزخرفة الجزائرية فقط. */
+    private fun tiled(draw: () -> Unit) {
+        val shader = frame ?: return
+        line.color = th.accent
+        line.strokeWidth = 46f
+        draw()
+        line.color = Color.BLACK
+        line.shader = shader
+        line.strokeWidth = 40f
+        draw()
+        line.shader = null
+    }
+
     private fun mihrab(c: Canvas, l: Float, t: Float, rr: Float, b: Float, rise: Float) {
         val outer = Ornaments.arch(l, t, rr, b, rise, 36f)
+        tiled { c.drawPath(outer, line) }
         fill.color = Color.BLACK
         fill.shader = LinearGradient(0f, t, 0f, b, th.mihrabTop, th.mihrabBottom, Shader.TileMode.CLAMP)
         c.drawPath(outer, fill)

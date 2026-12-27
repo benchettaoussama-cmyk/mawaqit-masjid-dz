@@ -56,12 +56,23 @@ object Ornaments {
         c.drawRect(0f, 0f, fw, fh, p)
         p.shader = null
 
+        if (pattern == Pattern.ALGERIAN) {
+            algerian(c, fw, fh, 58f * u)
+            // طبقة بلون الواجهة تهدّئ البلاط، أكثف في الوسط
+            val veil = if (colors.light) colors.middle else colors.edge
+            p.shader = RadialGradient(fw / 2, fh * .36f, maxOf(fw, fh) * .6f,
+                alpha(colors.middle, 225), alpha(veil, if (colors.light) 150 else 120), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, fw, fh, p)
+            return b
+        }
+
         p.style = Paint.Style.STROKE
         p.strokeJoin = Paint.Join.ROUND
         val strong = Path()
         val faint = Path()
         when (pattern) {
             Pattern.KHATAM -> khatamTiles(strong, faint, fw, fh, 62f * u)
+            Pattern.ALGERIAN -> Unit // رُسم أعلاه
             Pattern.ZELLIGE -> zellige(strong, faint, fw, fh, 105f * u)
             Pattern.GIRIH -> girih(strong, faint, fw, fh, 74f * u)
             Pattern.MUQARNAS -> muqarnas(strong, faint, fw, fh, 66f * u)
@@ -97,6 +108,59 @@ object Ornaments {
         for (i in 0..ceil(w / r / 2).toInt()) for (j in 0..ceil(h / r / 2).toInt()) {
             star(a, i * 2 * r, j * 2 * r, r)
             star(b, i * 2 * r, j * 2 * r, r * .5f)
+        }
+    }
+
+    private val CREAM_TILE = Color.rgb(246, 238, 218)
+    private val COBALT = Color.rgb(28, 74, 150)
+    private val GREEN = Color.rgb(24, 116, 78)
+    private val OCHRE = Color.rgb(218, 148, 40)
+    private val TURQUOISE = Color.rgb(38, 152, 162)
+    private val AUBERGINE = Color.rgb(44, 34, 52)
+
+    /** بلاط ملوّن على طراز زليج تلمسان: خواتم ثمانية وصلبان بيضاء بينها فواصل، وفي قلب كل قطعة قطعة أصغر. */
+    private fun algerian(c: Canvas, w: Float, h: Float, r: Float) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(CREAM_TILE)
+        val stars = listOf(COBALT, GREEN, COBALT, TURQUOISE)
+        val hearts = listOf(OCHRE, CREAM_TILE, OCHRE, CREAM_TILE)
+        fun shape(color: Int, build: Path.() -> Unit) {
+            p.color = color
+            c.drawPath(Path().apply(build), p)
+        }
+        for (i in 0..ceil(w / r / 2).toInt()) for (j in 0..ceil(h / r / 2).toInt()) {
+            val x = i * 2 * r
+            val y = j * 2 * r
+            val k = (i + 2 * (j % 2)) % 4
+            shape(stars[k]) { star(this, x, y, r * .95f) }
+            shape(CREAM_TILE) { star(this, x, y, r * .62f) }
+            shape(if (k % 2 == 0) AUBERGINE else OCHRE) { star(this, x, y, r * .55f) }
+            shape(hearts[k]) { star(this, x, y, r * .3f, 8, .5f) }
+            // قلب الصليب: معيّن كبير حوله أربع قطع صغيرة
+            val cx = x + r
+            val cy = y + r
+            val d = r * .36f
+            shape(if ((i + j) % 2 == 0) GREEN else TURQUOISE) { poly(cx, cy - d, cx + d, cy, cx, cy + d, cx - d, cy); close() }
+            shape(CREAM_TILE) { star(this, cx, cy, d * .42f) }
+            for (a in 0 until 4) {
+                val dx = cos(a * PI / 2).toFloat() * r * .56f
+                val dy = sin(a * PI / 2).toFloat() * r * .56f
+                val e = r * .13f
+                shape(OCHRE) { poly(cx + dx, cy + dy - e, cx + dx + e, cy + dy, cx + dx, cy + dy + e, cx + dx - e, cy + dy); close() }
+            }
+        }
+    }
+
+    /** بلاطة متكررة لإطار المحراب واللوحات، أو null للزخارف الأخرى. */
+    fun frame(pattern: Pattern): Shader? {
+        if (pattern != Pattern.ALGERIAN) return null
+        val r = 12f
+        val scale = 3f // دقة كافية عند التكبير
+        val size = (r * 8 * scale).toInt()
+        val tile = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        algerian(Canvas(tile), size.toFloat(), size.toFloat(), r * scale)
+        return BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
+            setLocalMatrix(Matrix().apply { setScale(1 / scale, 1 / scale) })
         }
     }
 

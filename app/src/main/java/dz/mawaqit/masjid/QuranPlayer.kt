@@ -114,10 +114,10 @@ class QuranPlayer(
         val text = if (basmala) m.basmala else m.texts[pos]
         val reciter = prefs.reciter
         if (reciter == null || muted) return readSilently(text)
-        val path = if (basmala) reciter.basmalaPath() else reciter.path(pos)
+        val url = if (basmala) reciter.basmalaUrl() else reciter.url(pos)
         network.execute {
             if (mine != turn) return@execute
-            val f = runCatching { get(path) }.getOrNull()
+            val f = runCatching { get(url) }.getOrNull()
             handler.post {
                 if (mine != turn || !running) return@post
                 if (f == null) readSilently(text) else play(f, text, mine)
@@ -125,7 +125,7 @@ class QuranPlayer(
             // نجهّز الآيات التالية حتى لا تنقطع التلاوة بينها
             if (f != null) for (i in 1..3) {
                 if (mine != turn) break
-                runCatching { get(reciter.path((pos + i - if (withBasmala) 1 else 0) % reciter.division.size)) }
+                runCatching { get(reciter.url((pos + i - if (withBasmala) 1 else 0) % reciter.division.size)) }
             }
         }
     }
@@ -155,12 +155,12 @@ class QuranPlayer(
         }
     }
 
-    private fun get(path: String): File {
-        val f = File(dir, path.replace('/', '_'))
+    private fun get(url: String): File {
+        val f = File(dir, url.substringAfter("//").replace(Regex("[/#]"), "_"))
         if (!f.exists()) {
             dir.mkdirs()
             val part = File(dir, "part")
-            fetch(BASE + path, part)
+            fetch(url, part)
             check(part.renameTo(f))
         }
         return f
@@ -215,7 +215,6 @@ class QuranPlayer(
     }
 
     companion object {
-        private const val BASE = "https://everyayah.com/data/"
         const val TRIAL_MS = 120_000L
 
         /** تجربة التلاوة من الإعدادات في أي وقت: تظهر على اللوحة حتى هذا الوقت. */
@@ -227,12 +226,16 @@ class QuranPlayer(
         /** وقت كافٍ لقراءة الآية، والتشكيل نحو نصف الأحرف. */
         fun readingMs(text: String): Long = maxOf(8000L, text.length * 90L)
 
+        /** ينزّل الملف، أو جزءًا منه إذا انتهى الرابط بـ «#أول بايت-آخر بايت/الحجم الكلي». */
         fun download(url: String, to: File) {
-            val con = URL(url).openConnection() as HttpURLConnection
+            val part = url.substringAfter('#', "")
+            val con = URL(url.substringBefore('#')).openConnection() as HttpURLConnection
             con.connectTimeout = 10000
             con.readTimeout = 20000
             try {
-                check(con.responseCode == 200) { "HTTP ${con.responseCode}" }
+                if (part.isNotEmpty()) con.setRequestProperty("Range", "bytes=" + part.substringBefore('/'))
+                check(con.responseCode == if (part.isEmpty()) 200 else 206) { "HTTP ${con.responseCode}" }
+                if (part.isNotEmpty()) check(con.getHeaderField("Content-Range") == "bytes $part") { "changed" }
                 con.inputStream.use { i -> to.outputStream().use { i.copyTo(it) } }
             } finally {
                 con.disconnect()
