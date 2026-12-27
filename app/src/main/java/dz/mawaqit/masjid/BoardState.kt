@@ -5,7 +5,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-enum class Phase { WAITING, ADHAN, IQAMA, PRAYING }
+enum class Phase { WAITING, ADHAN, IQAMA, PRAYING, ADHKAR }
 
 /** كل ما تعرضه الشاشة في لحظة معينة. */
 class BoardState(
@@ -51,7 +51,7 @@ class BoardState(
                 "${HIJRI[ic.get(android.icu.util.Calendar.MONTH)]} ${ic.get(android.icu.util.Calendar.YEAR)}"
         }
 
-        fun at(now: Long, prefs: Prefs, repo: TimesRepository): BoardState {
+        fun at(now: Long, prefs: Prefs, repo: TimesRepository, playing: Boolean = false): BoardState {
             val c = algeriaCalendar(now)
             val sec = c.get(Calendar.HOUR_OF_DAY) * 3600 + c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)
             val dow = c.get(Calendar.DAY_OF_WEEK)
@@ -72,11 +72,14 @@ class BoardState(
             var value = hms(nextAt - sec)
 
             var iqamaLeft = 0f
+            var dua: Dua? = null
             val last = PRAYERS.lastOrNull { today.times[it] * 60 <= sec }
             val jumuaNow = friday && last == DHUHR
             if (last != null) {
                 val since = sec - today.times[last] * 60
                 val wait = prefs.iqama(last) * 60
+                val prayed = maxOf(wait, ADHAN_SECONDS) +
+                    if (prefs.adhkarAfter > 0) prefs.adhkarAfter * 60 else PRAYING_SECONDS
                 when {
                     since < ADHAN_SECONDS -> {
                         phase = Phase.ADHAN
@@ -90,22 +93,26 @@ class BoardState(
                         iqamaLeft = (wait - since).toFloat() / wait
                         value = "%02d:%02d".format(Locale.ROOT, (wait - since) / 60, (wait - since) % 60)
                     }
-                    since < maxOf(wait, ADHAN_SECONDS) + PRAYING_SECONDS -> {
+                    since < prayed -> {
                         phase = Phase.PRAYING
                         title = "أقيمت الصلاة"
                         value = PRAYER_NAMES[last]
                     }
+                    prefs.adhkarAfter > 0 && since < prayed + Duas.afterPrayer.size * DUA_SECONDS -> {
+                        phase = Phase.ADHKAR
+                        dua = Duas.afterPrayer[(since - prayed) / DUA_SECONDS]
+                    }
                 }
-                if (phase != Phase.WAITING) active = last
+                if (phase != Phase.WAITING && phase != Phase.ADHKAR) active = last
             }
 
             // دعاء جديد لمدة دقيقة كل duaEvery دقيقة، ولا يظهر قبيل الأذان
             val every = prefs.duaEvery * 60
-            val dua = if (every > 0 && phase == Phase.WAITING && sec % every < DUA_SECONDS &&
+            if (every > 0 && phase == Phase.WAITING && sec % every < DUA_SECONDS &&
                 nextAt - sec > QUIET_BEFORE_ADHAN) {
                 val day = Math.floorDiv(now, 86400000L)
-                Duas.all[((day * 7 + sec / every) % Duas.all.size).toInt()]
-            } else null
+                dua = Duas.all[((day * 7 + sec / every) % Duas.all.size).toInt()]
+            }
 
             val noon = (c.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 12) }.timeInMillis
             val source = if (today.online) "مواقيت محدّثة من الإنترنت" else "حساب محلي دون إنترنت"
@@ -123,7 +130,8 @@ class BoardState(
                 panelTitle = title,
                 panelValue = value,
                 iqama = (0..5).map { prefs.iqama(it) },
-                status = if (phase == Phase.IQAMA || phase == Phase.PRAYING) "الرجاء إغلاق الهاتف"
+                status = if (playing) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت الأذان" else "المس الشاشة لإيقاف صوت الأذان")
+                    else if (phase == Phase.IQAMA || phase == Phase.PRAYING) "الرجاء إغلاق الهاتف"
                     else "ولاية ${prefs.wilaya.name}  •  $source",
                 iqamaLeft = iqamaLeft,
                 dua = dua,

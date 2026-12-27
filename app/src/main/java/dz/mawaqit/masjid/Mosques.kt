@@ -7,12 +7,11 @@ class Mosque(val name: String, val commune: String) {
 }
 
 object Mosques {
-    /** القائمة متوفرة حاليًا لولاية سطيف فقط. كل سطر: الاسم|البلدية. */
+    /** كل سطر: رقم الولاية|الاسم|البلدية. */
     fun forWilaya(context: Context, id: Int): List<Mosque> =
-        if (id != 19) emptyList()
-        else context.resources.openRawResource(R.raw.mosques_19).bufferedReader().useLines { lines ->
-            lines.filter { it.isNotBlank() && !it.startsWith("#") }.map {
-                val (name, commune) = it.split("|")
+        context.resources.openRawResource(R.raw.mosques).bufferedReader().useLines { lines ->
+            lines.filter { it.startsWith("$id|") }.map {
+                val (_, name, commune) = it.split("|")
                 Mosque(name, commune)
             }.toList()
         }

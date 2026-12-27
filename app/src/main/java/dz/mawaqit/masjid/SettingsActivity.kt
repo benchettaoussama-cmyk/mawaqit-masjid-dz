@@ -19,6 +19,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
+import kotlin.concurrent.thread
 
 /** تُحفظ التغييرات فورًا. كل العناصر قابلة للتحديد بجهاز تحكم التلفاز. */
 class SettingsActivity : Activity() {
@@ -104,15 +105,30 @@ class SettingsActivity : Activity() {
         section("الأدعية بين الصلوات")
         stepper("دعاء كل (دقيقة)، و0 للإيقاف", 0..60, false, prefs.duaEvery, 5) { prefs.duaEvery = it }
 
-        section("التنبيه")
-        list.addView(Switch(this).apply {
-            text = "نغمة عند الأذان والإقامة"
-            textSize = 17f
-            isChecked = prefs.sound
-            minimumHeight = dp(52)
-            background = focusable(Color.TRANSPARENT)
-            setOnCheckedChangeListener { _, v -> prefs.sound = v }
+        section("أذكار بعد الصلاة")
+        stepper("تظهر بعد الإقامة بـ (دقيقة)، و0 للإيقاف", 0..30, false, prefs.adhkarAfter) { prefs.adhkarAfter = it }
+
+        section("الصوت عند الأذان")
+        list.addView(RadioGroup(this).apply {
+            listOf(Prefs.SOUND_ADHAN to "أذان المدينة المنورة", Prefs.SOUND_TONE to "نغمة قصيرة", Prefs.SOUND_OFF to "بدون صوت")
+                .forEach { (mode, label) ->
+                    addView(RadioButton(context).apply {
+                        id = 100 + mode
+                        text = label
+                        textSize = 17f
+                        minimumHeight = dp(48)
+                        background = focusable(Color.TRANSPARENT)
+                    }, RadioGroup.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                }
+            check(100 + prefs.soundMode)
+            setOnCheckedChangeListener { _, id -> prefs.soundMode = id - 100 }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        list.addView(Button(this).apply {
+            text = "تجربة صوت الأذان / إيقافه"
+            textSize = 16f
+            style(this)
+            setOnClickListener { tryAdhan(this) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(54)))
 
         if (BuildConfig.TV) list.addView(Switch(this).apply {
             text = "فتح التطبيق تلقائيًا عند تشغيل التلفاز"
@@ -134,6 +150,7 @@ class SettingsActivity : Activity() {
     override fun onPause() {
         prefs.mosqueName = name.text.toString()
         prefs.configured = true
+        AdhanScheduler.schedule(this)
         super.onPause()
     }
 
@@ -176,6 +193,23 @@ class SettingsActivity : Activity() {
         }
         dialog.show()
         items.requestFocus()
+    }
+
+    private fun tryAdhan(b: Button) {
+        if (AdhanService.playing) return AdhanService.stop(this)
+        b.isEnabled = false
+        val label = b.text
+        b.text = "جارٍ التحضير…"
+        thread {
+            val ready = AdhanAudio.ensure(applicationContext)
+            runOnUiThread {
+                b.isEnabled = true
+                b.text = label
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!ready) Toast.makeText(this, "تعذّر تنزيل الأذان. تأكد من الاتصال بالإنترنت", Toast.LENGTH_LONG).show()
+                else AdhanService.start(this, DHUHR)
+            }
+        }
     }
 
     /** أندرويد 10+ يشترط إذن الظهور فوق التطبيقات لفتح التطبيق عند الإقلاع. */

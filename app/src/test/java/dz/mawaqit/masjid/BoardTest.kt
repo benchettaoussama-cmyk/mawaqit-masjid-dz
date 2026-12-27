@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.Calendar
@@ -75,6 +76,60 @@ class BoardTest {
         assertNull(at(27, 14, 0).dua)
     }
 
+    @Test fun afterPrayerScreens() = Duas.afterPrayer.indices.forEach { i ->
+        val s = at(27, 15, 33 + i)
+        save(BoardView(ctx).apply { state = s }, 1920, 1080, "adhkar$i")
+        save(BoardView(ctx).apply { state = s }, 1080, 1920, "adhkar$i-portrait")
+    }
+
+    @Test fun nextAlarm() {
+        fun ms(d: Int, h: Int, m: Int) = algeriaCalendar(0).apply { clear(); set(2026, Calendar.DECEMBER, d, h, m, 0) }.timeInMillis
+        assertEquals(ASR to ms(27, 15, 13), AdhanScheduler.next(ms(27, 13, 0), repo))
+        assertEquals(MAGHRIB to ms(27, 17, 34), AdhanScheduler.next(ms(27, 15, 13), repo))
+        assertEquals(FAJR, AdhanScheduler.next(ms(27, 23, 0), repo).first)
+    }
+
+    @Test fun alarmIsScheduledOnlyWhenSoundIsOn() {
+        prefs.configured = true
+        val am = shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java))
+        AdhanScheduler.schedule(ctx)
+        assertEquals(1, am.scheduledAlarms.size)
+        AdhanScheduler.schedule(ctx)
+        assertEquals("لا يتكرر", 1, am.scheduledAlarms.size)
+        prefs.soundMode = Prefs.SOUND_OFF
+        AdhanScheduler.schedule(ctx)
+        assertEquals(0, am.scheduledAlarms.size)
+    }
+
+    @Test fun alarmStartsAdhanOnce() {
+        prefs.configured = true
+        val app = shadowOf(ctx as android.app.Application)
+        val i = android.content.Intent(AdhanReceiver.ACTION).putExtra("prayer", FAJR).putExtra("at", System.currentTimeMillis())
+        AdhanReceiver().onReceive(ctx, i)
+        assertEquals(FAJR, app.nextStartedService.getIntExtra("prayer", -1))
+        AdhanReceiver().onReceive(ctx, i)
+        assertNull(app.nextStartedService)
+        i.putExtra("at", System.currentTimeMillis() - 3600_000)
+        AdhanReceiver().onReceive(ctx, i)
+        assertNull("متأخر", app.nextStartedService)
+    }
+
+    @Test fun serviceShowsNotificationAndStops() {
+        val c = Robolectric.buildService(AdhanService::class.java,
+            android.content.Intent().putExtra("prayer", MAGHRIB)).create().startCommand(0, 1)
+        assertTrue(AdhanService.playing) // لم يُنزَّل الملف: نغمة بديلة
+        assertNotNull(shadowOf(c.get()).lastForegroundNotification)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
+        assertTrue(shadowOf(c.get()).isStoppedBySelf)
+        c.destroy()
+        assertFalse(AdhanService.playing)
+    }
+
+    @Test fun rejectsWrongAudio() {
+        assertThrows(IllegalStateException::class.java) { AdhanAudio.REGULAR.save(ctx, byteArrayOf(1)) }
+        assertNull(AdhanAudio.REGULAR.file(ctx))
+    }
+
     @Test fun longestDua() {
         val longest = Duas.all.maxBy { it.text.length }
         val s = (1..27).flatMap { d -> (0..11).map { at(d, 13 + it / 6, it % 6 * 10) } }.first { it.dua === longest }
@@ -94,7 +149,8 @@ class BoardTest {
         assertEquals(m.size, m.map { it.label }.toSet().size)
         assertTrue(m.any { it.label == "مسجد عمر بن الخطاب - بوعنداس" })
         assertTrue(Mosques.normalize("مسجد الأوريسيا") == Mosques.normalize("مسجد الاوريسيا"))
-        assertTrue(Mosques.forWilaya(ctx, 16).isEmpty())
+        assertTrue(Mosques.forWilaya(ctx, 16).size > 200)
+        assertTrue(Wilayas.all.count { Mosques.forWilaya(ctx, it.id).isNotEmpty() } >= 67)
     }
 
     @Test fun phases() {
@@ -104,7 +160,14 @@ class BoardTest {
         assertEquals(Phase.IQAMA, at(27, 15, 14).phase)
         assertEquals("14:00", at(27, 15, 14).panelValue)
         assertEquals(Phase.PRAYING, at(27, 15, 28).phase)
-        val after = at(27, 15, 30)
+        assertEquals(Phase.PRAYING, at(27, 15, 32, 59).phase)
+        val dhikr = at(27, 15, 33) // 5 دقائق بعد إقامة 15:28
+        assertEquals(Phase.ADHKAR, dhikr.phase)
+        assertSame(Duas.afterPrayer[0], dhikr.dua)
+        assertSame(Duas.afterPrayer[1], at(27, 15, 34).dua)
+        assertEquals(Phase.ADHKAR, at(27, 15, 37, 59).phase)
+        prefs.adhkarAfter = 0
+        val after = at(27, 15, 31)
         assertEquals(Phase.WAITING, after.phase)
         assertEquals(MAGHRIB, after.active)
         prefs.setIqama(ASR, 0)

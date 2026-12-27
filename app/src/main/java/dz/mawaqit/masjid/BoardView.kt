@@ -22,6 +22,9 @@ class BoardView(context: Context) : View(context) {
         }
     var onSettings: () -> Unit = {}
 
+    /** تعيد true إذا استُهلكت اللمسة (إيقاف الأذان). */
+    var onTap: () -> Boolean = { false }
+
     private val cairo = Fonts.load(context, R.font.cairo_bold)
     private val kufi = Fonts.load(context, R.font.reem_kufi)
     private val naskh = Fonts.load(context, R.font.amiri_bold)
@@ -209,12 +212,14 @@ class BoardView(context: Context) : View(context) {
             return
         }
 
-        label(c, s.clock, cx, b - 62, 56f, CREAM, 500f)
+        // في الشاشة العريضة تنتقل الساعة إلى الجانب ليكبر نص الدعاء
+        val duaWide = wide && s.dua != null
+        label(c, s.clock, if (duaWide) l + 245 else cx, b - 62, 56f, CREAM, 500f)
         if (s.dua != null) {
-            label(c, "دعاء", cx, t + 66, 54f, GOLD_LIGHT, 400f, kufi)
+            label(c, if (s.phase == Phase.ADHKAR) "أذكار بعد الصلاة" else "دعاء", cx, t + 66, 54f, GOLD_LIGHT, 600f, kufi)
             divider(c, cx, t + 118, 170f)
-            dua(c, s.dua.text, cx, t + 135, b - 165, rr - l - 190)
-            label(c, s.dua.source, cx, b - 135, 36f, GOLD, 700f)
+            dua(c, s.dua.text, cx, t + 130, if (duaWide) b - 95 else b - 165, rr - l - if (duaWide) 130 else 190)
+            label(c, s.dua.source, cx, if (duaWide) b - 60 else b - 135, 36f, GOLD, 700f)
         } else {
             label(c, s.panelTitle, cx, t + 110, 66f, GOLD_LIGHT, 800f, kufi)
             label(c, s.panelValue, cx, (t + b) / 2 + 10, 170f, Color.WHITE, 900f, kufi)
@@ -333,7 +338,7 @@ class BoardView(context: Context) : View(context) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> downOnGear = gear.contains(e.x, e.y)
-            MotionEvent.ACTION_UP -> if (downOnGear && gear.contains(e.x, e.y)) performClick()
+            MotionEvent.ACTION_UP -> if (!onTap() && downOnGear && gear.contains(e.x, e.y)) performClick()
         }
         return true
     }

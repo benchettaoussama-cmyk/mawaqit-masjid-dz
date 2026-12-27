@@ -28,9 +28,20 @@ class Prefs(context: Context) {
         get() = sp.getInt("hijri", -1)
         set(v) = sp.edit().putInt("hijri", v).apply()
 
-    var sound: Boolean
-        get() = sp.getBoolean("sound", true)
-        set(v) = sp.edit().putBoolean("sound", v).apply()
+    /** الافتراضي الأذان، إلا لمن أوقف النغمة في الإصدارات السابقة. */
+    var soundMode: Int
+        get() = sp.getInt("soundMode", if (sp.getBoolean("sound", true)) SOUND_ADHAN else SOUND_OFF)
+        set(v) = sp.edit().putInt("soundMode", v).apply()
+
+    /** وقت آخر أذان شُغّل. */
+    var lastAdhan: Long
+        get() = sp.getLong("lastAdhan", 0)
+        set(v) = sp.edit().putLong("lastAdhan", v).apply()
+
+    /** تظهر أذكار ما بعد الصلاة بعد الإقامة بهذه الدقائق، و0 لإيقافها. */
+    var adhkarAfter: Int
+        get() = sp.getInt("adhkarAfter", 5)
+        set(v) = sp.edit().putInt("adhkarAfter", v).apply()
 
     /** بالدقائق، و0 لإيقاف الأدعية. */
     var duaEvery: Int
@@ -53,6 +64,12 @@ class Prefs(context: Context) {
     /** تعديل بالدقائق لمطابقة رزنامة المسجد. */
     fun adjust(p: Int): Int = sp.getInt("adj$p", 0)
     fun setAdjust(p: Int, v: Int) = sp.edit().putInt("adj$p", v).apply()
+
+    companion object {
+        const val SOUND_OFF = 0
+        const val SOUND_TONE = 1
+        const val SOUND_ADHAN = 2
+    }
 
     val wilaya: Wilaya get() = Wilayas.byId(wilayaId)
     val title: String get() = mosqueName.ifEmpty { "مواقيت الصلاة - ولاية ${wilaya.name}" }

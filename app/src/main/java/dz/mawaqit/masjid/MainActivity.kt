@@ -1,10 +1,10 @@
 package dz.mawaqit.masjid
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.media.AudioManager
-import android.media.ToneGenerator
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -12,6 +12,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import java.util.Calendar
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -21,15 +22,20 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastPhase: Phase? = null
     private var nextSync = 0L
+    private var asked = false
     @Volatile private var syncing = false
 
     private val tick = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-            val s = BoardState.at(now, prefs, repo)
+            val s = BoardState.at(now, prefs, repo, AdhanService.playing)
             board.state = s
-            if (lastPhase != null && lastPhase != s.phase && prefs.sound &&
-                (s.phase == Phase.ADHAN || s.phase == Phase.PRAYING)) beep()
+            if (lastPhase != null && lastPhase != s.phase && prefs.soundMode != Prefs.SOUND_OFF) {
+                if (s.phase == Phase.ADHAN) {
+                    val at = algeriaCalendar(now).apply { set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+                    AdhanService.adhan(this@MainActivity, s.active, at)
+                } else if (s.phase == Phase.PRAYING && !AdhanService.playing) AdhanService.beep()
+            }
             lastPhase = s.phase
             sync(now)
             handler.postDelayed(this, 1000 - System.currentTimeMillis() % 1000)
@@ -44,7 +50,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        board = BoardView(this).apply { onSettings = ::openSettings }
+        board = BoardView(this).apply { onSettings = ::openSettings; onTap = ::stopAdhan }
         setContentView(board)
         if (BuildConfig.TV) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         if (!prefs.configured && savedInstanceState == null) openSettings()
@@ -54,6 +60,8 @@ class MainActivity : Activity() {
         super.onResume()
         lastPhase = null
         nextSync = 0
+        AdhanScheduler.schedule(this)
+        askNotifications()
         handler.removeCallbacks(tick)
         tick.run()
     }
@@ -74,9 +82,11 @@ class MainActivity : Activity() {
 
     /** زر OK أو القائمة في جهاز التحكم يفتح الإعدادات. */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
-        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> { openSettings(); true }
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> { if (!stopAdhan()) openSettings(); true }
         else -> super.onKeyUp(keyCode, event)
     }
+
+    private fun stopAdhan(): Boolean = AdhanService.playing.also { if (it) AdhanService.stop(this) }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
 
@@ -86,20 +96,24 @@ class MainActivity : Activity() {
         syncing = true
         nextSync = Long.MAX_VALUE
         thread {
-            val ok = repo.sync(now)
+            val times = repo.sync(now)
+            val audio = prefs.soundMode != Prefs.SOUND_ADHAN || AdhanAudio.ensure(this)
+            val ok = times && audio
             handler.post {
                 // onResume قد يكون طلب مزامنة جديدة (تغيير الولاية) أثناء هذه
                 if (nextSync == Long.MAX_VALUE) nextSync = now + if (ok) 6 * 3600_000L else 5 * 60_000L
                 syncing = false
+                AdhanScheduler.schedule(this) // قد تكون المواقيت تغيّرت
             }
         }
     }
 
-    private fun beep() {
-        runCatching {
-            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 90)
-            tg.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 2500)
-            handler.postDelayed({ tg.release() }, 3000)
+    /** أندرويد 13+: الإذن مطلوب ليظهر إشعار الأذان وزر إيقافه. */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && prefs.configured && prefs.soundMode != Prefs.SOUND_OFF && !asked &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            asked = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
 }
