@@ -32,7 +32,8 @@ class MainActivity : Activity() {
             val s = BoardState.at(now, prefs, repo, AdhanService.playing,
                 prefs.soundMode != Prefs.SOUND_ADHAN || prefs.voice.ready(this@MainActivity),
                 quran.audible)
-            s.verse = quran.update(s.quranTime && !AdhanService.playing, now)
+            val trial = trial(now, s)
+            s.verse = quran.update((s.quranTime || trial) && !AdhanService.playing, now)
             board.state = s
             if (lastPhase != null && lastPhase != s.phase && prefs.soundFor(s.active)) {
                 if (s.phase == Phase.ADHAN) {
@@ -75,6 +76,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(tick)
         quran.stop()
+        endTrial()
         super.onPause()
     }
 
@@ -101,9 +103,29 @@ class MainActivity : Activity() {
     /** يوقف الأذان أو التلاوة؛ false إذا لم يكن هناك صوت. */
     private fun stopSound(): Boolean {
         if (AdhanService.playing) AdhanService.stop(this)
+        else if (beforeTrial != null) endTrial()
         else if (quran.audible) quran.mute()
         else return false
         return true
+    }
+
+    private var beforeTrial: Pair<Int, Division>? = null
+
+    /** التجربة لا تغيّر الموضع الذي وصلت إليه التلاوة، ولا تغطي الأذان والإقامة. */
+    private fun trial(now: Long, s: BoardState): Boolean {
+        val on = now < QuranPlayer.trialUntil && (s.phase == Phase.WAITING || s.phase == Phase.ADHKAR)
+        if (on && beforeTrial == null) beforeTrial = prefs.quranPos to prefs.quranDivision
+        if (!on) endTrial()
+        return on
+    }
+
+    private fun endTrial() {
+        QuranPlayer.trialUntil = 0
+        val (pos, division) = beforeTrial ?: return
+        beforeTrial = null
+        quran.stop()
+        prefs.quranDivision = division
+        prefs.quranPos = pos
     }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))

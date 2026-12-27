@@ -29,6 +29,7 @@ class QuranPlayer(
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var running = false
+    private var loading = false
     private var muted = false
     private var basmala = false
     private var shownAt = 0L
@@ -47,9 +48,9 @@ class QuranPlayer(
             muted = false
             return null
         }
-        val ayahs = Quran.loaded(prefs.riwaya)
-        if (ayahs == null) {
-            if (!running) { running = true; network.execute { Quran.load(context, prefs.riwaya); handler.post { running = false } } }
+        val m = mushaf()
+        if (m == null) {
+            prepare()
             return null
         }
         if (!running) {
@@ -60,13 +61,13 @@ class QuranPlayer(
         } else if (until in 1..now) next(now)
 
         val pos = prefs.quranPos
-        val s = Quran.surah(pos)
-        val withBasmala = !basmala && prefs.reciter?.ownsBasmala == true && Quran.needsBasmala(pos)
-        val text = (if (withBasmala) ayahs[0] + "\n" else "") + ayahs[if (basmala) 0 else pos]
+        val s = m.division.surah(pos)
+        val withBasmala = !basmala && prefs.reciter?.ownsBasmala == true && m.division.needsBasmala(pos)
+        val text = if (basmala) m.basmala else (if (withBasmala) m.basmala + "\n" else "") + m.texts[pos]
         val p = player
         val progress = if (p != null) runCatching { p.currentPosition.toFloat() / p.duration }.getOrDefault(0f)
             else if (until > shownAt) (now - shownAt).toFloat() / (until - shownAt) else 0f
-        val number = Quran.shownNumber(pos)
+        val number = m.number(pos)
         val by = "  •  ${prefs.riwaya.label}" + (prefs.reciter?.takeIf { audible }?.let { "  •  ${it.label}" } ?: "")
         return Verse("سورة ${Quran.SURAHS[s]}", text, (if (basmala || number == 0) "البسملة" else "الآية $number") + by,
             progress.coerceIn(0f, 1f), prefs.riwaya)
@@ -96,11 +97,11 @@ class QuranPlayer(
 
     private fun next(now: Long) {
         if (basmala) return show(now, false)
-        prefs.quranPos = (prefs.quranPos + 1) % Quran.SIZE
+        prefs.quranPos = (prefs.quranPos + 1) % prefs.quranDivision.size
         show(now, basmalaFirst())
     }
 
-    private fun basmalaFirst() = Quran.needsBasmala(prefs.quranPos) && prefs.reciter?.ownsBasmala != true
+    private fun basmalaFirst() = prefs.quranDivision.needsBasmala(prefs.quranPos) && prefs.reciter?.ownsBasmala != true
 
     private fun show(now: Long, withBasmala: Boolean) {
         releasePlayer()
@@ -109,36 +110,63 @@ class QuranPlayer(
         shownAt = now
         until = 0
         val pos = prefs.quranPos
-        val current = if (basmala) 0 else pos
+        val m = mushaf() ?: return
+        val text = if (basmala) m.basmala else m.texts[pos]
         val reciter = prefs.reciter
-        if (reciter == null || muted) return readSilently(current)
+        if (reciter == null || muted) return readSilently(text)
+        val path = if (basmala) reciter.basmalaPath() else reciter.path(pos)
         network.execute {
             if (mine != turn) return@execute
-            val f = runCatching { get(reciter, current) }.getOrNull()
+            val f = runCatching { get(path) }.getOrNull()
             handler.post {
                 if (mine != turn || !running) return@post
-                if (f == null) readSilently(current) else play(f, current, mine)
+                if (f == null) readSilently(text) else play(f, text, mine)
             }
             // نجهّز الآيات التالية حتى لا تنقطع التلاوة بينها
             if (f != null) for (i in 1..3) {
                 if (mine != turn) break
-                runCatching { get(reciter, (current.takeIf { !withBasmala } ?: (pos - 1)).plus(i) % Quran.SIZE) }
+                runCatching { get(reciter.path((pos + i - if (withBasmala) 1 else 0) % reciter.division.size)) }
             }
         }
     }
 
-    private fun get(reciter: Reciter, ayah: Int): File {
-        val f = File(dir, "${reciter.name}_${reciter.file(ayah)}")
+    private fun mushaf(): Mushaf? = division().let { d -> Quran.loaded(prefs.riwaya, d)?.takeIf { prefs.quranDivision == d } }
+    private fun division() = prefs.reciter?.division ?: Division.KUFI
+
+    /** يحمّل النص، ويحوّل الموضع المحفوظ إذا كان القارئ السابق بتقسيم آخر. */
+    private fun prepare() {
+        if (loading) return
+        loading = true
+        val riwaya = prefs.riwaya
+        val to = division()
+        val from = prefs.quranDivision
+        val pos = prefs.quranPos
+        network.execute {
+            Quran.load(context, riwaya, to)
+            val moved = if (from == to) pos else Quran.convert(context, pos, from, to)
+            handler.post {
+                loading = false
+                // قد يغيّر المستخدم السورة أو القارئ أثناء التحميل
+                if (from != to && prefs.quranDivision == from && prefs.quranPos == pos && division() == to) {
+                    prefs.quranDivision = to
+                    prefs.quranPos = moved
+                }
+            }
+        }
+    }
+
+    private fun get(path: String): File {
+        val f = File(dir, path.replace('/', '_'))
         if (!f.exists()) {
             dir.mkdirs()
             val part = File(dir, "part")
-            fetch(reciter.url(ayah), part)
+            fetch(BASE + path, part)
             check(part.renameTo(f))
         }
         return f
     }
 
-    private fun play(f: File, ayah: Int, mine: Int) {
+    private fun play(f: File, text: String, mine: Int) {
         val p = MediaPlayer()
         player = p
         val ok = runCatching {
@@ -150,7 +178,7 @@ class QuranPlayer(
             }
             p.setOnErrorListener { _, _, _ ->
                 f.delete()
-                if (mine == turn) { releasePlayer(); readSilently(ayah) }
+                if (mine == turn) { releasePlayer(); readSilently(text) }
                 true
             }
             p.prepare()
@@ -159,13 +187,13 @@ class QuranPlayer(
         if (!ok) {
             f.delete()
             releasePlayer()
-            readSilently(ayah)
+            readSilently(text)
         }
     }
 
-    private fun readSilently(ayah: Int) {
+    private fun readSilently(text: String) {
         shownAt = System.currentTimeMillis()
-        until = shownAt + readingMs(Quran.loaded(prefs.riwaya)!![ayah])
+        until = shownAt + readingMs(text)
     }
 
     private fun releasePlayer() {
@@ -187,6 +215,12 @@ class QuranPlayer(
     }
 
     companion object {
+        private const val BASE = "https://everyayah.com/data/"
+        const val TRIAL_MS = 120_000L
+
+        /** تجربة التلاوة من الإعدادات في أي وقت: تظهر على اللوحة حتى هذا الوقت. */
+        var trialUntil = 0L
+
         private val ATTRS = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 

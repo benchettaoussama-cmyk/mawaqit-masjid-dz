@@ -198,24 +198,24 @@ class BoardTest {
     }
 
     @Test fun quranText() {
-        val a = Quran.load(ctx, Riwaya.HAFS)
-        assertEquals(Quran.SIZE, a.size)
+        val a = Quran.load(ctx, Riwaya.HAFS, Division.KUFI).texts
+        assertEquals(Division.KUFI.size, a.size)
         assertEquals(114, Quran.SURAHS.size)
         assertTrue(a[0].startsWith("بِسۡمِ"))
-        assertEquals(113, Quran.surah(6235))
-        assertEquals(6, Quran.number(6235))
-        assertEquals("002255.mp3", Reciter.MUAIQLY.file(Quran.start(1) + 254))
-        assertFalse(Quran.needsBasmala(0))
-        assertTrue(Quran.needsBasmala(7))
-        assertFalse(Quran.needsBasmala(8))
-        assertFalse("التوبة", Quran.needsBasmala(Quran.start(8)))
+        assertEquals(113, Division.KUFI.surah(6235))
+        assertEquals(6, Division.KUFI.number(6235))
+        assertEquals("Maher_AlMuaiqly_64kbps/002255.mp3", Reciter.MUAIQLY.path(Division.KUFI.start(1) + 254))
+        assertFalse(Division.KUFI.needsBasmala(0))
+        assertTrue(Division.KUFI.needsBasmala(7))
+        assertFalse(Division.KUFI.needsBasmala(8))
+        assertFalse("التوبة", Division.KUFI.needsBasmala(Division.KUFI.start(8)))
     }
 
     /** ينتظر خيط التحميل ثم ينفّذ ما أرسله. */
     private fun settle() = repeat(20) { Thread.sleep(10); shadowOf(android.os.Looper.getMainLooper()).idle() }
 
     @Test fun recitationMovesThroughAyahs() {
-        Quran.load(ctx, Riwaya.HAFS)
+        Quran.load(ctx, Riwaya.HAFS, Division.KUFI).texts
         org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider { org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(3000, 0) }
         prefs.reciter = Reciter.JUHANY
         prefs.quranPos = 6 // آخر الفاتحة
@@ -243,7 +243,7 @@ class BoardTest {
     }
 
     @Test fun recitationFallsBackToTextOffline() {
-        Quran.load(ctx, Riwaya.HAFS)
+        Quran.load(ctx, Riwaya.HAFS, Division.KUFI).texts
         prefs.reciter = Reciter.MINSHAWI
         val q = QuranPlayer(ctx, prefs, { _, _ -> error("offline") })
         q.update(true); settle()
@@ -253,23 +253,23 @@ class BoardTest {
     }
 
     @Test fun verseScreens() {
-        val a = Quran.load(ctx, Riwaya.HAFS)
+        val a = Quran.load(ctx, Riwaya.HAFS, Division.KUFI).texts
         fun shot(i: Int, p: Float, w: Int, h: Int, n: String, pal: Palette = Palette.EMERALD, pat: Pattern = Pattern.KHATAM) {
             val s = at(27, 16, 0)
-            s.verse = Verse("سورة ${Quran.SURAHS[Quran.surah(i)]}", a[i], "الآية ${Quran.number(i)}  •  محمد صديق المنشاوي", p, Riwaya.HAFS)
+            s.verse = Verse("سورة ${Quran.SURAHS[Division.KUFI.surah(i)]}", a[i], "الآية ${Division.KUFI.number(i)}  •  محمد صديق المنشاوي", p, Riwaya.HAFS)
             save(BoardView(ctx).apply { setTheme(pal, pat); state = s }, w, h, n)
         }
-        val kursi = Quran.start(1) + 254
+        val kursi = Division.KUFI.start(1) + 254
         shot(kursi, 0f, 1920, 1080, "verse-long", Palette.LAPIS, Pattern.GIRIH)
         shot(kursi, .99f, 1920, 1080, "verse-long-end")
         shot(kursi, 0f, 1080, 2340, "verse-portrait", Palette.SAND, Pattern.ARABESQUE)
-        shot(Quran.start(1) + 281, .5f, 1080, 1920, "verse-longest-portrait")
-        shot(Quran.start(1) + 1, 0f, 1920, 1080, "verse-short", Palette.BLACK, Pattern.MUQARNAS)
+        shot(Division.KUFI.start(1) + 281, .5f, 1080, 1920, "verse-longest-portrait")
+        shot(Division.KUFI.start(1) + 1, 0f, 1920, 1080, "verse-short", Palette.BLACK, Pattern.MUQARNAS)
     }
 
     @Test fun versePagesKeepEveryLetter() {
         val v = BoardView(ctx)
-        val a = Quran.load(ctx, Riwaya.HAFS)
+        val a = Quran.load(ctx, Riwaya.HAFS, Division.KUFI).texts
         for ((w, h, min) in listOf(Triple(1670f, 348f, 56f), Triple(900f, 437f, 48f)))
             for (t in a.sortedByDescending { it.length }.take(150) + a.take(50)) {
                 val p = v.paginate(t, Riwaya.HAFS, w, h, min)
@@ -279,14 +279,15 @@ class BoardTest {
     }
 
     @Test fun warshText() {
-        val a = Quran.load(ctx, Riwaya.WARSH)
-        assertEquals(Quran.SIZE, a.size)
+        val m = Quran.load(ctx, Riwaya.WARSH, Division.KUFI)
+        val a = m.texts
+        assertEquals(Division.KUFI.size, a.size)
         assertTrue(a[3], a[3].startsWith("مَلِكِ يَوْمِ"))
         assertTrue(a.none { t -> t.isBlank() || t.any { it in "|#0123456789" } })
-        assertEquals("بسملة الفاتحة لا تُعدّ آية عند ورش", 0, Quran.shownNumber(0))
-        assertEquals(1, Quran.shownNumber(1))
-        assertEquals("«ذلك الكتاب» من الآية الأولى", 1, Quran.shownNumber(8))
-        assertEquals(285, Quran.shownNumber(Quran.start(2) - 1))
+        assertEquals("بسملة الفاتحة لا تُعدّ آية عند ورش", 0, m.number(0))
+        assertEquals(1, m.number(1))
+        assertEquals("«ذلك الكتاب» من الآية الأولى", 1, m.number(8))
+        assertEquals(285, m.number(Division.KUFI.start(2) - 1))
         val v = BoardView(ctx)
         for ((w, h, min) in listOf(Triple(1670f, 348f, 56f), Triple(900f, 437f, 48f))) for (t in a.sortedByDescending { it.length }.take(150)) {
             val p = v.paginate(t, Riwaya.WARSH, w, h, min)
@@ -298,7 +299,7 @@ class BoardTest {
             s.verse = Verse("سورة البقرة", t, "الآية 253  •  ورش  •  ياسين الجزائري", p, Riwaya.WARSH)
             save(BoardView(ctx).apply { setTheme(pal, Pattern.ZELLIGE); state = s }, w, h, n)
         }
-        val kursi = Quran.start(1) + 254
+        val kursi = Division.KUFI.start(1) + 254
         shot(a[kursi], 0f, 1920, 1080, "warsh", Palette.EMERALD)
         shot(a[0] + "\n" + a[7], 0f, 1920, 1080, "warsh-basmala", Palette.LAPIS)
         shot(a[kursi], 0f, 1080, 2340, "warsh-portrait", Palette.SAND)
@@ -306,7 +307,8 @@ class BoardTest {
     }
 
     @Test fun warshReciterStartsSurahWithItsOwnBasmala() {
-        val a = Quran.load(ctx, Riwaya.WARSH)
+        val m = Quran.load(ctx, Riwaya.WARSH, Division.KUFI)
+        val a = m.texts
         prefs.reciter = Reciter.YASSIN
         prefs.quranPos = 7
         val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -319,6 +321,66 @@ class BoardTest {
         q.close()
         prefs.reciter = null
         assertEquals("الافتراضي دون صوت", Riwaya.WARSH, prefs.riwaya)
+    }
+
+    @Test fun abdulBasitFollowsWarshNumbering() {
+        val m = Quran.load(ctx, Riwaya.WARSH, Division.MADANI)
+        val d = Division.MADANI
+        val r = Reciter.ABDULBASIT
+        assertEquals(6214, m.texts.size)
+        assertTrue(m.texts[0].startsWith("اِ۬لْحَمْدُ لِلهِ"))
+        assertTrue(m.basmala.startsWith("بِسْمِ"))
+        val kufi = Quran.load(ctx, Riwaya.WARSH, Division.KUFI).texts
+        assertEquals("«ألم» و«ذلك الكتاب» آية واحدة", kufi[7] + " " + kufi[8], m.texts[7])
+        assertTrue(r.path(7), r.path(7).endsWith("Abdul_Basit_128kbps/002001.mp3"))
+        assertTrue(r.path(d.start(1) + 284).endsWith("/002285.mp3"))
+        assertTrue(r.path(d.start(113) + 5).endsWith("/114006.mp3"))
+        // مواضع يختلف فيها تقسيم التسجيل عن المصحف
+        val sh = d.start(25)
+        fun bare(t: String) = t.filter { it.isLetter() || it == ' ' }
+        assertTrue(bare(m.texts[sh + 209]).endsWith("به الشيطين"))
+        assertEquals(210, m.number(sh + 210))
+        assertEquals(226, m.number(sh + 226))
+        val mu = d.start(66)
+        assertTrue(bare(m.texts[mu + 8]).let { it.startsWith("قالوا") && it.endsWith("كبير") })
+        assertEquals(31, m.number(mu + 29))
+        assertEquals("لا ينقص حرف", kufi.drop(1).joinToString(" "), m.texts.joinToString(" "))
+        assertTrue(d.needsBasmala(0) && d.needsBasmala(7) && !d.needsBasmala(d.start(8)))
+        assertEquals(7, Quran.convert(ctx, 8, Division.KUFI, d))
+        assertEquals(7, Quran.convert(ctx, 7, d, Division.KUFI))
+        assertEquals(d.start(66), Quran.convert(ctx, Division.KUFI.start(66), Division.KUFI, d))
+        assertEquals(6235, Quran.convert(ctx, 6213, d, Division.KUFI))
+    }
+
+    @Test fun changingReciterKeepsThePlace() {
+        prefs.quranPos = Division.KUFI.start(17) // الكهف
+        prefs.reciter = Reciter.ABDULBASIT
+        val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val q = QuranPlayer(ctx, prefs, { u, f -> urls += u; f.writeText("x") })
+        assertNull(q.update(true))
+        repeat(100) { if (prefs.quranDivision != Division.MADANI) settle() }
+        val v = q.update(true)!!
+        assertEquals("سورة الكهف", v.title)
+        assertTrue(v.source, v.source.startsWith("البسملة  •  ورش  •  عبد الباسط"))
+        settle()
+        assertTrue(urls[0], urls[0].endsWith("/Abdul_Basit_Murattal_64kbps/001001.mp3"))
+        assertTrue(urls[1], urls[1].endsWith("/warsh/warsh_Abdul_Basit_128kbps/018001.mp3"))
+        q.close()
+    }
+
+    @Test fun trialShowsVersesAndKeepsThePlace() {
+        prefs.configured = true
+        prefs.soundMode = Prefs.SOUND_OFF
+        PRAYERS.forEach { prefs.setIqama(it, 0) } // حتى لا يصادف وقت إقامة
+        Quran.load(ctx, Riwaya.WARSH, Division.KUFI)
+        prefs.quranPos = 20
+        QuranPlayer.trialUntil = System.currentTimeMillis() + QuranPlayer.TRIAL_MS
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup()
+        prefs.quranPos = 25
+        a.pause()
+        assertEquals(0L, QuranPlayer.trialUntil)
+        if (BoardState.at(System.currentTimeMillis(), prefs, repo).phase == Phase.WAITING) assertEquals(20, prefs.quranPos)
+        a.destroy()
     }
 
     @Test fun themes() = Palette.entries.forEachIndexed { i, p ->

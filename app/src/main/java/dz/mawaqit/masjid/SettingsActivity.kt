@@ -125,10 +125,23 @@ class SettingsActivity : Activity() {
             prefs.reciter = Reciter.entries.getOrNull(it - silent.size)
             if (it < silent.size) prefs.riwaya = silent[it]
         }
-        choice("ابدأ من سورة", Quran.SURAHS.mapIndexed { i, n -> "${i + 1} - سورة $n" }, Quran.surah(prefs.quranPos)) {
-            prefs.quranPos = Quran.start(it)
+        choice("ابدأ من سورة", Quran.SURAHS.mapIndexed { i, n -> "${i + 1} - سورة $n" }, prefs.quranDivision.surah(prefs.quranPos)) {
+            prefs.quranPos = prefs.quranDivision.start(it)
         }
         stepper("المدة (دقيقة)، و0 حتى قرب المغرب", 0..180, false, prefs.quranMinutes, 10) { prefs.quranMinutes = it }
+        list.addView(Button(this).apply {
+            text = "تجربة التلاوة الآن (دقيقتان)"
+            textSize = 16f
+            style(this)
+            setOnClickListener {
+                val now = System.currentTimeMillis()
+                val phase = BoardState.at(now, prefs, TimesRepository(prefs)).phase
+                if (phase == Phase.WAITING || phase == Phase.ADHKAR) {
+                    QuranPlayer.trialUntil = now + QuranPlayer.TRIAL_MS
+                    finish()
+                } else Toast.makeText(context, "التجربة غير متاحة وقت الأذان والإقامة، أعدها بعد الصلاة", Toast.LENGTH_LONG).show()
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(54)).apply { topMargin = dp(8) })
 
         section("الصوت عند الأذان")
         list.addView(RadioGroup(this).apply {

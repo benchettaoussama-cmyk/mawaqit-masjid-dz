@@ -146,7 +146,7 @@ class BoardState(
                 panelValue = value,
                 iqama = (0..5).map { prefs.iqama(it) },
                 status = if (playing) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت الأذان" else "◼  المس هنا لإيقاف صوت الأذان")
-                    else if (reciting && quranTime) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت التلاوة" else "◼  المس هنا لإيقاف صوت التلاوة")
+                    else if (reciting) (if (BuildConfig.TV) "اضغط OK لإيقاف صوت التلاوة" else "◼  المس هنا لإيقاف صوت التلاوة")
                     else if (phase == Phase.IQAMA || phase == Phase.PRAYING) "الرجاء إغلاق الهاتف"
                     else if (!audioReady) "صوت الأذان لم يُنزَّل بعد، تأكد من الاتصال بالإنترنت"
                     else "ولاية ${prefs.wilaya.name}  •  $source",
