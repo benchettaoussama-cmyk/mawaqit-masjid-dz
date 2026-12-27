@@ -4,22 +4,31 @@
 
 تطبيق أندرويد مجاني ومفتوح المصدر يعرض لوحة مواقيت الصلاة في المسجد، لكل ولايات الجزائر. يعمل على شاشات Android TV والأجهزة اللوحية والهواتف.
 
-### ⬇️ [تحميل التطبيق (APK)](../../raw/main/release/mawaqit-masjid.apk)
+### ⬇️ التحميل
+
+- 📺 [نسخة التلفاز (Android TV)](../../releases/latest/download/mawaqit-masjid-tv.apk)
+- 📱 [نسخة الهاتف واللوحي](../../releases/latest/download/mawaqit-masjid.apk)
 
 يتطلب أندرويد 7.0 أو أحدث. عند التثبيت اسمح بـ«تثبيت التطبيقات من مصادر غير معروفة».
 
 ![اللوحة](docs/landscape.png)
+
+![العد التنازلي للإقامة](docs/iqama.png)
+
+![دعاء بين الصلوات](docs/dua.png)
 
 <img src="docs/portrait.png" width="260" alt="اللوحة على الهاتف">
 
 ## المميزات
 
 - اختيار الولاية من 69 ولاية.
-- كتابة اسم المسجد.
+- كتابة اسم المسجد يدويًا، أو اختياره من قائمة تضم أكثر من 100 مسجد في ولاية سطيف.
+- دعاء من القرآن أو السنة كل 10 دقائق بين الصلوات (يمكن تغيير المدة أو إيقافها).
 - عدّ تنازلي للأذان ثم للإقامة، مع تحديد مدة الانتظار لكل صلاة.
 - التاريخ الميلادي والهجري، ووقت الشروق والجمعة.
 - جلب المواقيت من الإنترنت وحفظها، مع حساب محلي عند انقطاع الاتصال.
 - تعديل كل وقت بالدقائق، والتاريخ الهجري بالأيام، لمطابقة رزنامة المسجد.
+- نسخة للتلفاز: أفقية دائمًا، تعمل بجهاز التحكم، ويمكن أن تفتح تلقائيًا عند تشغيل الجهاز.
 - تبقى الشاشة مضاءة ما دام التطبيق مفتوحًا.
 
 ## الاستعمال
@@ -39,13 +48,17 @@
 </div>
 
 ```bash
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testMobileDebugUnitTest testTvDebugUnitTest assembleDebug
 ```
 
 <div dir="rtl">
 
 ## الترخيص
 
-الشيفرة برخصة [MIT](LICENSE)، وخط Cairo برخصة [OFL](licenses/Cairo-OFL.txt).
+الشيفرة برخصة [MIT](LICENSE)، وخطوط [Cairo](licenses/Cairo-OFL.txt) و[Reem Kufi](licenses/ReemKufi-OFL.txt) و[Amiri](licenses/Amiri-OFL.txt) برخصة OFL.
+
+قائمة مساجد سطيف مستخرجة من [OpenStreetMap](https://www.openstreetmap.org/copyright) (© المساهمون، رخصة ODbL) و[Overture Maps](https://docs.overturemaps.org/attribution/)، وهي غير رسمية وغير كاملة.
+
+تصميم: بن شطة أسامة مهدي
 
 </div>

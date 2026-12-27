@@ -14,11 +14,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew testDebugUnitTest lintRelease assembleDebug
+      - run: ./gradlew testMobileDebugUnitTest testTvDebugUnitTest lintTvRelease lintMobileRelease assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/*/debug/*.apk
 
   # ينشر الملف الموقّع الموجود في مجلد release عند تغيّر رقم الإصدار
   release:
@@ -34,4 +34,4 @@ jobs:
         run: |
           tag="v$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)"
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" release/mawaqit-masjid.apk --target "$GITHUB_SHA" --title "مواقيت المسجد $tag" --generate-notes
+            gh release create "$tag" release/*.apk --target "$GITHUB_SHA" --title "مواقيت المسجد $tag" --generate-notes

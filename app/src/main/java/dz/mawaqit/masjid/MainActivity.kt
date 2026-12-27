@@ -2,6 +2,7 @@ package dz.mawaqit.masjid
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
         }
         board = BoardView(this).apply { onSettings = ::openSettings }
         setContentView(board)
+        if (BuildConfig.TV) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         if (!prefs.configured && savedInstanceState == null) openSettings()
     }
 

@@ -1,10 +1,19 @@
 package dz.mawaqit.masjid
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -16,6 +25,9 @@ class SettingsActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var list: LinearLayout
     private lateinit var name: EditText
+
+    private lateinit var pick: Button
+    private var mosques = emptyList<Mosque>()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -30,7 +42,11 @@ class SettingsActivity : Activity() {
         setContentView(ScrollView(this).apply {
             fitsSystemWindows = true
             isFillViewport = true
-            addView(list)
+            // على التلفاز يبقى المحتوى في عمود مقروء وسط الشاشة
+            val width = if (BuildConfig.TV) minOf(resources.displayMetrics.widthPixels * 9 / 10, dp(760)) else MATCH_PARENT
+            addView(FrameLayout(context).apply {
+                addView(list, FrameLayout.LayoutParams(width, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
+            })
         })
 
         text("الإعدادات", 26f, Color.WHITE)
@@ -38,13 +54,17 @@ class SettingsActivity : Activity() {
         section("الولاية")
         list.addView(Spinner(this, Spinner.MODE_DIALOG).apply {
             prompt = "اختر الولاية"
-            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_item, Wilayas.all.map { it.label })
-                .apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            adapter = object : ArrayAdapter<String>(this@SettingsActivity, android.R.layout.simple_spinner_item, Wilayas.all.map { it.label }) {
+                override fun getView(i: Int, v: View?, p: android.view.ViewGroup) =
+                    super.getView(i, v, p).also { (it as TextView).text = "${getItem(i)}   ▾" }
+            }.apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
             setSelection(Wilayas.all.indexOf(prefs.wilaya))
             minimumHeight = dp(52)
+            background = focusable(Color.argb(60, 255, 255, 255))
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, i: Int, id: Long) {
                     prefs.wilayaId = Wilayas.all[i].id
+                    showPicker()
                 }
                 override fun onNothingSelected(p: AdapterView<*>?) = Unit
             }
@@ -53,12 +73,20 @@ class SettingsActivity : Activity() {
         section("اسم المسجد")
         name = EditText(this).apply {
             setText(prefs.mosqueName)
-            hint = "مثال: مسجد عمر بن الخطاب - بوعنداس"
+            hint = "اكتب اسم مسجدك هنا"
             inputType = InputType.TYPE_CLASS_TEXT
             filters = arrayOf(InputFilter.LengthFilter(80))
             textDirection = View.TEXT_DIRECTION_RTL
         }
         list.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        pick = Button(this).apply {
+            text = "أو اختر من قائمة مساجد الولاية"
+            textSize = 16f
+            style(this)
+            setOnClickListener { chooseMosque() }
+        }
+        list.addView(pick, LinearLayout.LayoutParams(MATCH_PARENT, dp(54)).apply { topMargin = dp(6) })
+        showPicker()
 
         section("مدة انتظار الإقامة (بالدقائق)")
         PRAYERS.forEach { p -> stepper(PRAYER_NAMES[p], 0..60, false, prefs.iqama(p)) { prefs.setIqama(p, it) } }
@@ -73,16 +101,30 @@ class SettingsActivity : Activity() {
         show()
         list.addView(preview)
 
+        section("الأدعية بين الصلوات")
+        stepper("دعاء كل (دقيقة)، و0 للإيقاف", 0..60, false, prefs.duaEvery, 5) { prefs.duaEvery = it }
+
         section("التنبيه")
         list.addView(Switch(this).apply {
             text = "نغمة عند الأذان والإقامة"
             textSize = 17f
             isChecked = prefs.sound
             minimumHeight = dp(52)
+            background = focusable(Color.TRANSPARENT)
             setOnCheckedChangeListener { _, v -> prefs.sound = v }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
+        if (BuildConfig.TV) list.addView(Switch(this).apply {
+            text = "فتح التطبيق تلقائيًا عند تشغيل التلفاز"
+            textSize = 17f
+            isChecked = prefs.autoStart
+            minimumHeight = dp(52)
+            background = focusable(Color.TRANSPARENT)
+            setOnCheckedChangeListener { _, v -> prefs.autoStart = v; if (v) askOverlay() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
         list.addView(Button(this).apply {
+            style(this)
             text = "حفظ وعرض اللوحة"
             textSize = 18f
             setOnClickListener { finish() }
@@ -95,19 +137,90 @@ class SettingsActivity : Activity() {
         super.onPause()
     }
 
+    private fun showPicker() {
+        mosques = Mosques.forWilaya(this, prefs.wilayaId)
+        pick.visibility = if (mosques.isEmpty()) View.GONE else View.VISIBLE
+        pick.text = "أو اختر من قائمة مساجد ولاية ${prefs.wilaya.name} (${mosques.size})"
+    }
+
+    private fun chooseMosque() {
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mosques.map { it.label }.toMutableList())
+        val search = EditText(this).apply {
+            hint = "ابحث باسم المسجد أو البلدية"
+            inputType = InputType.TYPE_CLASS_TEXT
+            textDirection = View.TEXT_DIRECTION_RTL
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(e: Editable) {
+                    val q = Mosques.normalize(e.toString())
+                    adapter.clear()
+                    adapter.addAll(mosques.map { it.label }.filter { q in Mosques.normalize(it) })
+                }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
+            })
+        }
+        val items = ListView(this).apply { this.adapter = adapter }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(8), dp(16), 0)
+            addView(search, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(items, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(TextView(context).apply { text = "© مساهمو OpenStreetMap و Overture Maps"; textSize = 12f })
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("اختر المسجد").setView(box)
+            .setNegativeButton("إلغاء", null).create()
+        items.setOnItemClickListener { _, _, i, _ ->
+            name.setText(adapter.getItem(i))
+            dialog.dismiss()
+        }
+        dialog.show()
+        items.requestFocus()
+    }
+
+    /** أندرويد 10+ يشترط إذن الظهور فوق التطبيقات لفتح التطبيق عند الإقلاع. */
+    private fun askOverlay() {
+        if (Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this)) return
+        val opened = runCatching {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }.isSuccess
+        Toast.makeText(this, if (opened) "فعّل إذن الظهور فوق التطبيقات لـ«مواقيت المسجد»"
+            else "فعّل «الظهور فوق التطبيقات» لهذا التطبيق من إعدادات التلفاز", Toast.LENGTH_LONG).show()
+    }
+
+    /** العنصر المحدد بجهاز التحكم يظهر بإطار ذهبي واضح. */
+    private fun focusable(base: Int) = StateListDrawable().apply {
+        fun shape(color: Int, border: Int) = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(color)
+            setStroke(dp(2), border)
+        }
+        addState(intArrayOf(android.R.attr.state_pressed), shape(Color.argb(120, 228, 188, 98), GOLD_LIGHT))
+        addState(intArrayOf(android.R.attr.state_focused), shape(Color.argb(90, 228, 188, 98), GOLD_LIGHT))
+        addState(intArrayOf(), shape(base, Color.TRANSPARENT))
+    }
+
+    private fun style(b: Button) {
+        b.background = focusable(EMERALD)
+        b.setTextColor(GOLD_LIGHT)
+        b.stateListAnimator = null
+        b.setPadding(dp(8), 0, dp(8), 0)
+    }
+
     private fun text(t: String, size: Float, color: Int) = TextView(this).apply {
         text = t; textSize = size; setTextColor(color)
     }.also { list.addView(it) }
 
-    private fun section(t: String) = text(t, 16f, Color.rgb(246, 222, 78)).apply { setPadding(0, dp(18), 0, dp(4)) }
+    private fun section(t: String) = text(t, 16f, GOLD).apply { setPadding(0, dp(18), 0, dp(4)) }
 
-    private fun stepper(label: String, range: IntRange, signed: Boolean, start: Int, save: (Int) -> Unit) {
+    private fun stepper(label: String, range: IntRange, signed: Boolean, start: Int, step: Int = 1, save: (Int) -> Unit) {
         var v = start
         val value = TextView(this).apply { textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textDirection = View.TEXT_DIRECTION_LTR }
         fun show() { value.text = if (signed && v > 0) "+$v" else "$v" }
         fun button(sym: String, desc: String, d: Int) = Button(this).apply {
             text = sym
             textSize = 20f
+            style(this)
             contentDescription = "$desc $label"
             setOnClickListener { if (v + d in range) { v += d; show(); save(v) } }
         }
@@ -116,9 +229,9 @@ class SettingsActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             addView(TextView(context).apply { text = label; textSize = 17f; setTextColor(Color.WHITE) },
                 LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(button("+", "زيادة", 1), LinearLayout.LayoutParams(dp(60), dp(52)))
+            addView(button("+", "زيادة", step), LinearLayout.LayoutParams(dp(60), dp(48)).apply { topMargin = dp(4); bottomMargin = dp(4) })
             addView(value, LinearLayout.LayoutParams(dp(56), WRAP_CONTENT))
-            addView(button("−", "إنقاص", -1), LinearLayout.LayoutParams(dp(60), dp(52)))
+            addView(button("−", "إنقاص", -step), LinearLayout.LayoutParams(dp(60), dp(48)))
         })
     }
 }

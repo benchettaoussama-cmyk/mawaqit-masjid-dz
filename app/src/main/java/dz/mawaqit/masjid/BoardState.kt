@@ -24,10 +24,15 @@ class BoardState(
     val panelValue: String,
     val iqama: List<Int>,
     val status: String,
+    /** الجزء المتبقي من مدة انتظار الإقامة، من 1 إلى 0. */
+    val iqamaLeft: Float,
+    val dua: Dua?,
 ) {
     companion object {
         private const val ADHAN_SECONDS = 60
         private const val PRAYING_SECONDS = 120
+        const val DUA_SECONDS = 60
+        private const val QUIET_BEFORE_ADHAN = 120
 
         private val DAYS = listOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
         private val MONTHS = listOf("جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان",
@@ -59,13 +64,14 @@ class BoardState(
 
             var phase = Phase.WAITING
             var active = PRAYERS.firstOrNull { today.times[it] * 60 > sec } ?: FAJR
-            var title = "الأذان بعد"
+            var title = if (friday && active == DHUHR) "الجمعة بعد" else "أذان ${PRAYER_NAMES[active]} بعد"
             val nextAt = if (today.times[active] * 60 > sec) today.times[active] * 60 else {
                 val tomorrow = (c.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
                 86400 + repo.day(tomorrow).times[FAJR] * 60
             }
             var value = hms(nextAt - sec)
 
+            var iqamaLeft = 0f
             val last = PRAYERS.lastOrNull { today.times[it] * 60 <= sec }
             val jumuaNow = friday && last == DHUHR
             if (last != null) {
@@ -80,7 +86,8 @@ class BoardState(
                     jumuaNow -> Unit // خطبة الجمعة: لا عدّ للإقامة
                     since < wait -> {
                         phase = Phase.IQAMA
-                        title = "الإقامة بعد"
+                        title = "إقامة صلاة ${PRAYER_NAMES[last]} بعد"
+                        iqamaLeft = (wait - since).toFloat() / wait
                         value = "%02d:%02d".format(Locale.ROOT, (wait - since) / 60, (wait - since) % 60)
                     }
                     since < maxOf(wait, ADHAN_SECONDS) + PRAYING_SECONDS -> {
@@ -91,6 +98,14 @@ class BoardState(
                 }
                 if (phase != Phase.WAITING) active = last
             }
+
+            // دعاء جديد لمدة دقيقة كل duaEvery دقيقة، ولا يظهر قبيل الأذان
+            val every = prefs.duaEvery * 60
+            val dua = if (every > 0 && phase == Phase.WAITING && sec % every < DUA_SECONDS &&
+                nextAt - sec > QUIET_BEFORE_ADHAN) {
+                val day = Math.floorDiv(now, 86400000L)
+                Duas.all[((day * 7 + sec / every) % Duas.all.size).toInt()]
+            } else null
 
             val noon = (c.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 12) }.timeInMillis
             val source = if (today.online) "مواقيت محدّثة من الإنترنت" else "حساب محلي دون إنترنت"
@@ -110,6 +125,8 @@ class BoardState(
                 iqama = (0..5).map { prefs.iqama(it) },
                 status = if (phase == Phase.IQAMA || phase == Phase.PRAYING) "الرجاء إغلاق الهاتف"
                     else "ولاية ${prefs.wilaya.name}  •  $source",
+                iqamaLeft = iqamaLeft,
+                dua = dua,
             )
         }
     }

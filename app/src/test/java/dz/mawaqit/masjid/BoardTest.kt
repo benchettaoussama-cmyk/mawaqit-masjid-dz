@@ -40,7 +40,7 @@ class BoardTest {
         v.layout(0, 0, w, h)
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         v.draw(Canvas(b))
-        val dir = File("build/screenshots").apply { mkdirs() }
+        val dir = File("build/screenshots/${BuildConfig.FLAVOR}").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -56,6 +56,45 @@ class BoardTest {
         save(v, 1920, 1080, "landscape")
         save(v, 1080, 2340, "portrait")
         save(BoardView(ctx).apply { state = at(27, 15, 20, 5) }, 2340, 1080, "iqama")
+        save(BoardView(ctx).apply { state = at(27, 15, 20, 5) }, 1080, 2340, "iqama-portrait")
+        save(BoardView(ctx).apply { state = at(27, 14, 0, 5) }, 1920, 1080, "dua")
+        save(BoardView(ctx).apply { state = at(27, 14, 0, 5) }, 1080, 2340, "dua-portrait")
+        save(BoardView(ctx).apply { state = at(27, 15, 13, 5) }, 1920, 1080, "adhan")
+    }
+
+    @Test fun duaEveryTenMinutesBetweenPrayers() {
+        assertNotNull(at(27, 14, 0).dua)
+        assertNotNull(at(27, 14, 0, 59).dua)
+        assertNull(at(27, 14, 1).dua)
+        assertNull(at(27, 14, 9, 59).dua)
+        assertNotEquals(at(27, 14, 0).dua, at(27, 14, 10).dua)
+        assertNull("أثناء انتظار الإقامة", at(27, 15, 20).dua)
+        prefs.setAdjust(ASR, -2) // العصر 15:11
+        assertNull("قبيل الأذان", at(27, 15, 10).dua)
+        prefs.duaEvery = 0
+        assertNull(at(27, 14, 0).dua)
+    }
+
+    @Test fun longestDua() {
+        val longest = Duas.all.maxBy { it.text.length }
+        val s = (1..27).flatMap { d -> (0..11).map { at(d, 13 + it / 6, it % 6 * 10) } }.first { it.dua === longest }
+        save(BoardView(ctx).apply { state = s }, 1920, 1080, "longest")
+        save(BoardView(ctx).apply { state = s }, 1080, 1920, "longest-portrait")
+    }
+
+    @Test @Config(qualifiers = "w960dp-h540dp-land-xhdpi")
+    fun settingsOnTvSize() {
+        val a = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        save(a.get().window.decorView, 1920, 1080, "settings-tv")
+    }
+
+    @Test fun setifMosques() {
+        val m = Mosques.forWilaya(ctx, 19)
+        assertTrue(m.size > 100)
+        assertEquals(m.size, m.map { it.label }.toSet().size)
+        assertTrue(m.any { it.label == "مسجد عمر بن الخطاب - بوعنداس" })
+        assertTrue(Mosques.normalize("مسجد الأوريسيا") == Mosques.normalize("مسجد الاوريسيا"))
+        assertTrue(Mosques.forWilaya(ctx, 16).isEmpty())
     }
 
     @Test fun phases() {

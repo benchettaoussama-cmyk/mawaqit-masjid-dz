@@ -32,6 +32,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("sound", true)
         set(v) = sp.edit().putBoolean("sound", v).apply()
 
+    /** بالدقائق، و0 لإيقاف الأدعية. */
+    var duaEvery: Int
+        get() = sp.getInt("dua", 10)
+        set(v) = sp.edit().putInt("dua", v).apply()
+
+    /** نسخة التلفاز فقط. */
+    var autoStart: Boolean
+        get() = sp.getBoolean("autostart", false)
+        set(v) = sp.edit().putBoolean("autostart", v).apply()
+
     fun iqama(p: Int): Int = sp.getInt("iqama$p", when (p) {
         FAJR -> 20
         MAGHRIB -> 5
