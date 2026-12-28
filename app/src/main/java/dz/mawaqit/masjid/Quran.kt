@@ -102,19 +102,6 @@ object Quran {
         return m
     }
 
-    /** فهرس المقطع الذي فيه بداية [ayah] عند تغيّر التقسيم. */
-    fun convert(context: Context, ayah: Int, from: Division, to: Division): Int {
-        var f = -1
-        var t = -1
-        var found = 0
-        warsh(context) { flags, _, _ ->
-            if (flags and from.flag != 0) f++
-            if (flags and to.flag != 0) t++
-            if (flags and from.flag != 0 && f == ayah) found = t.coerceAtLeast(0)
-        }
-        return found
-    }
-
     /** كل سطر: علامة بداية مقطع في كل تقسيم، ثم رقم الآية في مصحف ورش، ثم النص. */
     private inline fun warsh(context: Context, each: (Int, Int, String) -> Unit) =
         context.resources.openRawResource(R.raw.warsh).bufferedReader().useLines { lines ->
@@ -136,6 +123,8 @@ enum class Reciter(
     val ownsBasmala: Boolean = false,
     /** تسجيل البسملة بصوت القارئ. */
     private val basmala: String = "$folder/001001.mp3",
+    /** قناتا التسجيل متعاكستان، فيختفي الصوت في مكبّر واحد: نشغّل إحداهما فقط. */
+    val leftOnly: Boolean = false,
 ) {
     HUSARY("محمود خليل الحصري", Riwaya.WARSH, ""),
     ABDULBASIT("عبد الباسط عبد الصمد", Riwaya.WARSH, "warsh/warsh_Abdul_Basit_128kbps", Division.MADANI,
@@ -143,10 +132,10 @@ enum class Reciter(
     YASSIN("ياسين الجزائري", Riwaya.WARSH, "warsh/warsh_yassin_al_jazaery_64kbps", ownsBasmala = true),
     DOSARY("إبراهيم الدوسري", Riwaya.WARSH, "warsh/warsh_ibrahim_aldosary_128kbps"),
     MUAIQLY("ماهر المعيقلي", Riwaya.HAFS, "Maher_AlMuaiqly_64kbps"),
-    JUHANY("عبد الله عواد الجهني", Riwaya.HAFS, "Abdullaah_3awwaad_Al-Juhaynee_128kbps"),
+    JUHANY("عبد الله عواد الجهني", Riwaya.HAFS, "Abdullaah_3awwaad_Al-Juhaynee_128kbps", leftOnly = true),
     MINSHAWI("محمد صديق المنشاوي", Riwaya.HAFS, "Minshawy_Murattal_128kbps");
 
-    /** رابط تلاوة الآية، وقد ينتهي بجزء من الملف (انظر [QuranPlayer.download]). */
+    /** رابط تلاوة الآية، ولا تُشغَّل إلا إذا طابقت بصمتها [Passages]. */
     fun url(ayah: Int): String =
         if (this == HUSARY) HusaryWarsh.url(ayah)
         else "%s%s/%03d%03d.mp3".format(java.util.Locale.ROOT, EVERY_AYAH, folder, division.surah(ayah) + 1, division.number(ayah))

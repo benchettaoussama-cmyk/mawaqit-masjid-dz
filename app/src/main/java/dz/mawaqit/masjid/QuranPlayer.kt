@@ -16,10 +16,11 @@ import java.util.concurrent.Executors
 /** الآية المعروضة، و[progress] ما مضى منها من 0 إلى 1. */
 class Verse(val title: String, val text: String, val source: String, val progress: Float, val riwaya: Riwaya)
 
-/** يعرض الآيات بالترتيب ابتداءً من حيث توقف، مع التلاوة أو دونها. كل الدوال تُستدعى من الخيط الرئيسي. */
+/** يعرض مقاطع [Passages] بالترتيب، كل مقطع كاملًا، مع التلاوة أو دونها. كل الدوال تُستدعى من الخيط الرئيسي. */
 class QuranPlayer(
     private val context: Context,
     private val prefs: Prefs,
+    private val hash: (File) -> String = Passages::hash,
     private val fetch: (String, File) -> Unit = ::download,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -28,10 +29,15 @@ class QuranPlayer(
     private val dir = File(context.cacheDir, "quran")
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
-    private var running = false
+    var running = false
+        private set
+    /** انتهى الوقت: يُكمل المقطع الحالي ثم يتوقف، حتى لا تنقطع الآيات. */
+    private var ending = false
     private var loading = false
     private var muted = false
-    private var basmala = false
+    private var passage = 0
+    /** موضع الآية في المقطع، و-1 للبسملة قبله. */
+    private var index = 0
     private var shownAt = 0L
     /** تُعرض الآية دون صوت (بلا قارئ أو بلا إنترنت) حتى هذا الوقت؛ 0 أثناء التحميل والتلاوة. */
     private var until = 0L
@@ -41,14 +47,15 @@ class QuranPlayer(
     /** هل يُسمع صوت تلاوة أو يوشك؟ */
     val audible get() = running && !muted && prefs.reciter != null
 
-    /** تُستدعى كل ثانية؛ تعيد الآية المعروضة أو null. */
-    fun update(active: Boolean, now: Long = System.currentTimeMillis()): Verse? {
-        if (!active) {
+    /** تُستدعى كل ثانية؛ تعيد الآية المعروضة أو null. إذا انتهى الوقت و[finish] يُكمل المقطع الحالي. */
+    fun update(active: Boolean, now: Long = System.currentTimeMillis(), finish: Boolean = false): Verse? {
+        ending = !active
+        if (!active && !(running && finish)) {
             stop()
             muted = false
             return null
         }
-        val m = mushaf()
+        val m = Quran.loaded(prefs.riwaya, division())
         if (m == null) {
             prepare()
             return null
@@ -57,20 +64,18 @@ class QuranPlayer(
             running = true
             network.execute { dir.deleteRecursively() }
             requestFocus()
-            show(now, basmalaFirst())
+            start(now)
         } else if (until in 1..now) next(now)
+        if (!running) return null
 
-        val pos = prefs.quranPos
-        val s = m.division.surah(pos)
-        val withBasmala = !basmala && prefs.reciter?.ownsBasmala == true && m.division.needsBasmala(pos)
-        val text = if (basmala) m.basmala else (if (withBasmala) m.basmala + "\n" else "") + m.texts[pos]
+        val pos = ayahs().first + index
+        val number = if (index < 0) 0 else m.number(pos)
         val p = player
         val progress = if (p != null) runCatching { p.currentPosition.toFloat() / p.duration }.getOrDefault(0f)
             else if (until > shownAt) (now - shownAt).toFloat() / (until - shownAt) else 0f
-        val number = m.number(pos)
         val by = "  •  ${prefs.riwaya.label}" + (prefs.reciter?.takeIf { audible }?.let { "  •  ${it.label}" } ?: "")
-        return Verse("سورة ${Quran.SURAHS[s]}", text, (if (basmala || number == 0) "البسملة" else "الآية $number") + by,
-            progress.coerceIn(0f, 1f), prefs.riwaya)
+        return Verse("سورة ${Quran.SURAHS[passages.all[passage].surah]}", text(m),
+            (if (number == 0) "البسملة" else "الآية $number") + by, progress.coerceIn(0f, 1f), prefs.riwaya)
     }
 
     /** يوقف الصوت حتى نهاية فترة اليوم، ويستمر عرض الآيات. */
@@ -78,7 +83,7 @@ class QuranPlayer(
         muted = true
         releasePlayer()
         abandonFocus()
-        show(now, basmala)
+        show(now)
     }
 
     fun stop() {
@@ -95,72 +100,82 @@ class QuranPlayer(
         network.shutdownNow()
     }
 
-    private fun next(now: Long) {
-        if (basmala) return show(now, false)
-        prefs.quranPos = (prefs.quranPos + 1) % prefs.quranDivision.size
-        show(now, basmalaFirst())
+    private val passages get() = Passages.get(context)
+    private fun division() = prefs.reciter?.division ?: Division.KUFI
+    private fun ayahs() = passages.all[passage].ayahs(division())
+
+    private fun text(m: Mushaf): String {
+        if (index < 0) return m.basmala
+        val pos = ayahs().first + index
+        val own = prefs.reciter?.ownsBasmala == true && m.division.needsBasmala(pos)
+        return (if (own) m.basmala + "\n" else "") + m.texts[pos]
     }
 
-    private fun basmalaFirst() = prefs.quranDivision.needsBasmala(prefs.quranPos) && prefs.reciter?.ownsBasmala != true
+    private fun start(now: Long) {
+        passage = passages.available(prefs.passage, prefs.reciter)
+        index = if (division().needsBasmala(ayahs().first) && prefs.reciter?.ownsBasmala != true) -1 else 0
+        show(now)
+    }
 
-    private fun show(now: Long, withBasmala: Boolean) {
+    private fun next(now: Long) {
+        if (ayahs().first + index < ayahs().last) {
+            index++
+            return show(now)
+        }
+        prefs.passage = passages.available((passage + 1) % passages.all.size, prefs.reciter)
+        if (ending) stop() else start(now)
+    }
+
+    private fun show(now: Long) {
         releasePlayer()
         val mine = ++turn
-        basmala = withBasmala
         shownAt = now
         until = 0
-        val pos = prefs.quranPos
-        val m = mushaf() ?: return
-        val text = if (basmala) m.basmala else m.texts[pos]
+        val text = text(Quran.loaded(prefs.riwaya, division()) ?: return)
         val reciter = prefs.reciter
         if (reciter == null || muted) return readSilently(text)
-        val url = if (basmala) reciter.basmalaUrl() else reciter.url(pos)
+        val files = files(reciter)
         network.execute {
             if (mine != turn) return@execute
-            val f = runCatching { get(url) }.getOrNull()
+            val f = runCatching { get(files[0]) }.getOrNull()
             handler.post {
                 if (mine != turn || !running) return@post
                 if (f == null) readSilently(text) else play(f, text, mine)
             }
             // نجهّز الآيات التالية حتى لا تنقطع التلاوة بينها
-            if (f != null) for (i in 1..3) {
+            if (f != null) for (next in files.drop(1).take(3)) {
                 if (mine != turn) break
-                runCatching { get(reciter.url((pos + i - if (withBasmala) 1 else 0) % reciter.division.size)) }
+                runCatching { get(next) }
             }
         }
     }
 
-    private fun mushaf(): Mushaf? = division().let { d -> Quran.loaded(prefs.riwaya, d)?.takeIf { prefs.quranDivision == d } }
-    private fun division() = prefs.reciter?.division ?: Division.KUFI
+    /** روابط ما بقي من المقطع مع بصماتها. */
+    private fun files(r: Reciter): List<Pair<String, String>> {
+        val rest = (maxOf(index, 0)..ayahs().last - ayahs().first).map { r.url(ayahs().first + it) to passages.hash(passage, it, r) }
+        return if (index < 0) listOf(r.basmalaUrl() to passages.basmalaHash(r)) + rest else rest
+    }
 
-    /** يحمّل النص، ويحوّل الموضع المحفوظ إذا كان القارئ السابق بتقسيم آخر. */
     private fun prepare() {
         if (loading) return
         loading = true
         val riwaya = prefs.riwaya
-        val to = division()
-        val from = prefs.quranDivision
-        val pos = prefs.quranPos
+        val division = division()
         network.execute {
-            Quran.load(context, riwaya, to)
-            val moved = if (from == to) pos else Quran.convert(context, pos, from, to)
-            handler.post {
-                loading = false
-                // قد يغيّر المستخدم السورة أو القارئ أثناء التحميل
-                if (from != to && prefs.quranDivision == from && prefs.quranPos == pos && division() == to) {
-                    prefs.quranDivision = to
-                    prefs.quranPos = moved
-                }
-            }
+            Passages.get(context)
+            Quran.load(context, riwaya, division)
+            handler.post { loading = false }
         }
     }
 
-    private fun get(url: String): File {
-        val f = File(dir, url.substringAfter("//").replace(Regex("[/#]"), "_"))
+    private fun get(file: Pair<String, String>): File {
+        val (url, hash) = file
+        val f = File(dir, url.substringAfter("//").replace('/', '_'))
         if (!f.exists()) {
             dir.mkdirs()
             val part = File(dir, "part")
             fetch(url, part)
+            check(this.hash(part) == hash) { "changed" }
             check(part.renameTo(f))
         }
         return f
@@ -182,6 +197,7 @@ class QuranPlayer(
                 true
             }
             p.prepare()
+            if (prefs.reciter?.leftOnly == true) p.setVolume(1f, 0f)
             p.start()
         }.isSuccess
         if (!ok) {
@@ -226,16 +242,12 @@ class QuranPlayer(
         /** وقت كافٍ لقراءة الآية، والتشكيل نحو نصف الأحرف. */
         fun readingMs(text: String): Long = maxOf(8000L, text.length * 90L)
 
-        /** ينزّل الملف، أو جزءًا منه إذا انتهى الرابط بـ «#أول بايت-آخر بايت/الحجم الكلي». */
         fun download(url: String, to: File) {
-            val part = url.substringAfter('#', "")
-            val con = URL(url.substringBefore('#')).openConnection() as HttpURLConnection
+            val con = URL(url).openConnection() as HttpURLConnection
             con.connectTimeout = 10000
             con.readTimeout = 20000
             try {
-                if (part.isNotEmpty()) con.setRequestProperty("Range", "bytes=" + part.substringBefore('/'))
-                check(con.responseCode == if (part.isEmpty()) 200 else 206) { "HTTP ${con.responseCode}" }
-                if (part.isNotEmpty()) check(con.getHeaderField("Content-Range") == "bytes $part") { "changed" }
+                check(con.responseCode == 200) { "HTTP ${con.responseCode}" }
                 con.inputStream.use { i -> to.outputStream().use { i.copyTo(it) } }
             } finally {
                 con.disconnect()

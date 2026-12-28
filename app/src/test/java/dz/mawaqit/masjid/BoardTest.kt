@@ -214,41 +214,91 @@ class BoardTest {
     /** ينتظر خيط التحميل ثم ينفّذ ما أرسله. */
     private fun settle() = repeat(20) { Thread.sleep(10); shadowOf(android.os.Looper.getMainLooper()).idle() }
 
-    @Test fun recitationMovesThroughAyahs() {
-        Quran.load(ctx, Riwaya.HAFS, Division.KUFI).texts
+    /** مشغّل ينزّل ملفات وهمية ويقبل بصماتها. */
+    private fun fakePlayer(urls: MutableList<String>): QuranPlayer {
         org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider { org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(3000, 0) }
-        prefs.reciter = Reciter.JUHANY
-        prefs.quranPos = 6 // آخر الفاتحة
+        val p = Passages.get(ctx)
+        val hashes = Reciter.entries.flatMap { r ->
+            p.all.indices.filter { p.has(it, r) }.flatMap { i ->
+                p.all[i].ayahs(r.division).mapIndexed { k, a -> r.url(a) to p.hash(i, k, r) }
+            } + (r.basmalaUrl() to p.basmalaHash(r))
+        }.toMap()
+        return QuranPlayer(ctx, prefs, { hashes.getValue(it.readText()) }) { u, f -> urls += u; f.writeText(u) }
+    }
+
+    private fun afterAyah() { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(3100)); settle() }
+
+    @Test fun recitationMovesThroughAyahs() {
+        Quran.load(ctx, Riwaya.HAFS, Division.KUFI)
+        val p = Passages.get(ctx)
+        prefs.reciter = Reciter.MINSHAWI
+        prefs.passage = p.first(111)
         val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val q = QuranPlayer(ctx, prefs, { u, f -> urls += u; f.writeText("x") })
-        assertEquals("سورة الفاتحة", q.update(true)!!.title)
+        val q = fakePlayer(urls)
+        val a = q.update(true)!!
+        assertEquals("سورة الإخلاص", a.title)
+        assertTrue(a.source, a.source.startsWith("البسملة"))
         settle()
-        assertTrue(urls.toString(), urls[0].endsWith("Abdullaah_3awwaad_Al-Juhaynee_128kbps/001007.mp3"))
-        assertTrue(urls.any { it.endsWith("/002001.mp3") })
-        val main = shadowOf(android.os.Looper.getMainLooper())
-        main.idleFor(java.time.Duration.ofMillis(3100)); settle()
-        val b = q.update(true)!!
-        assertEquals("سورة البقرة", b.title)
-        assertTrue(b.source, b.source.startsWith("البسملة"))
-        main.idleFor(java.time.Duration.ofMillis(3100)); settle()
-        assertTrue(q.update(true)!!.source.startsWith("الآية 1"))
-        assertEquals(7, prefs.quranPos)
+        assertTrue(urls[0], urls[0].endsWith("Minshawy_Murattal_128kbps/001001.mp3"))
+        assertTrue(urls[1], urls[1].endsWith("Minshawy_Murattal_128kbps/112001.mp3"))
+        for (n in 1..3) { afterAyah(); assertTrue(q.update(true)!!.source.startsWith("الآية $n")) }
         assertTrue(q.audible)
+        // انتهى الوقت في منتصف السورة: تُكمل ثم يتوقف
+        assertTrue(q.update(false, finish = true)!!.source.startsWith("الآية 3"))
+        afterAyah()
+        assertTrue(q.update(false, finish = true)!!.source.startsWith("الآية 4"))
+        assertEquals("لا يتقدم قبل إتمام المقطع", p.first(111), prefs.passage)
+        afterAyah()
+        assertNull(q.update(false, finish = true))
+        assertFalse(q.running)
+        assertEquals(p.first(112), prefs.passage)
+        // إيقاف فوري للأذان، ثم يعود من أول المقطع
+        assertNotNull(q.update(true)); settle(); afterAyah(); afterAyah()
+        assertNull(q.update(false))
+        assertEquals(p.first(112), prefs.passage)
+        assertTrue(q.update(true)!!.source.startsWith("البسملة"))
         q.mute()
         assertFalse(q.audible)
         assertNotNull(q.update(true))
-        assertNull(q.update(false))
-        assertEquals("يحفظ الموضع", 7, prefs.quranPos)
         q.close()
     }
 
-    @Test fun recitationFallsBackToTextOffline() {
-        Quran.load(ctx, Riwaya.HAFS, Division.KUFI).texts
+    @Test fun changedAudioIsNeverPlayed() {
+        Quran.load(ctx, Riwaya.HAFS, Division.KUFI)
         prefs.reciter = Reciter.MINSHAWI
-        val q = QuranPlayer(ctx, prefs, { _, _ -> error("offline") })
+        val q = QuranPlayer(ctx, prefs) { _, f -> f.writeText("ملف آخر") }
         q.update(true); settle()
-        assertNotNull(q.update(true, System.currentTimeMillis() + 60_000))
-        assertEquals("ينتقل للآية التالية دون صوت", 1, prefs.quranPos)
+        assertTrue(File(ctx.cacheDir, "quran").list()!!.none { it.endsWith(".mp3") })
+        assertNotNull("يُعرض النص دون صوت", q.update(true, System.currentTimeMillis() + 60_000))
+        q.close()
+    }
+
+    @Test fun passages() {
+        val p = Passages.get(ctx)
+        assertEquals("كل السور", (0..113).toList(), p.all.map { it.surah }.distinct())
+        for (riwaya in Riwaya.entries) {
+            val m = Quran.load(ctx, riwaya, Division.KUFI)
+            for (x in p.all) for (a in x.ayahs(Division.KUFI)) { assertEquals(x.surah, m.division.surah(a)); assertTrue(m.texts[a].isNotBlank()) }
+        }
+        val kufi = Quran.load(ctx, Riwaya.WARSH, Division.KUFI).texts
+        val madani = Quran.load(ctx, Riwaya.WARSH, Division.MADANI).texts
+        for (x in p.all.drop(1)) assertEquals("حدود المقطع واحدة في التقسيمين",
+            x.ayahs(Division.KUFI).joinToString(" ") { kufi[it] }, x.ayahs(Division.MADANI).joinToString(" ") { madani[it] })
+        for (r in Reciter.entries) {
+            val mine = p.all.indices.filter { p.has(it, r) }
+            println("PASSAGES $r ${mine.size} " + mine.map { p.all[it].surah }.distinct().size)
+            assertTrue("$r", mine.map { p.all[it].surah }.distinct().size >= 100)
+            for (i in mine) for (k in p.all[i].ayahs(r.division).toList().indices) assertEquals(32, p.hash(i, k, r).length)
+            assertEquals(32, p.basmalaHash(r).length)
+        }
+    }
+
+    @Test fun recitationFallsBackToTextOffline() {
+        Quran.load(ctx, Riwaya.HAFS, Division.KUFI)
+        prefs.reciter = Reciter.MINSHAWI
+        val q = QuranPlayer(ctx, prefs) { _, _ -> error("offline") }
+        assertTrue(q.update(true)!!.source.startsWith("الآية 1")); settle()
+        assertTrue("ينتقل للآية التالية دون صوت", q.update(true, System.currentTimeMillis() + 60_000)!!.source.startsWith("الآية 2"))
         q.close()
     }
 
@@ -307,17 +357,16 @@ class BoardTest {
     }
 
     @Test fun warshReciterStartsSurahWithItsOwnBasmala() {
-        val m = Quran.load(ctx, Riwaya.WARSH, Division.KUFI)
-        val a = m.texts
+        val a = Quran.load(ctx, Riwaya.WARSH, Division.KUFI).texts
         prefs.reciter = Reciter.YASSIN
-        prefs.quranPos = 7
+        prefs.passage = Passages.get(ctx).first(111)
         val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val q = QuranPlayer(ctx, prefs, { u, f -> urls += u; f.writeText("x") })
+        val q = fakePlayer(urls)
         val v = q.update(true)!!
-        assertEquals(a[0] + "\n" + a[7], v.text)
+        assertEquals(a[0] + "\n" + a[Division.KUFI.start(111)], v.text)
         assertEquals(Riwaya.WARSH, v.riwaya)
         settle()
-        assertTrue(urls[0], urls[0].endsWith("/warsh/warsh_yassin_al_jazaery_64kbps/002001.mp3"))
+        assertTrue(urls[0], urls[0].endsWith("/warsh/warsh_yassin_al_jazaery_64kbps/112001.mp3"))
         q.close()
         prefs.reciter = null
         assertEquals("الافتراضي دون صوت", Riwaya.WARSH, prefs.riwaya)
@@ -346,43 +395,31 @@ class BoardTest {
         assertEquals(31, m.number(mu + 29))
         assertEquals("لا ينقص حرف", kufi.drop(1).joinToString(" "), m.texts.joinToString(" "))
         assertTrue(d.needsBasmala(0) && d.needsBasmala(7) && !d.needsBasmala(d.start(8)))
-        assertEquals(7, Quran.convert(ctx, 8, Division.KUFI, d))
-        assertEquals(7, Quran.convert(ctx, 7, d, Division.KUFI))
-        assertEquals(d.start(66), Quran.convert(ctx, Division.KUFI.start(66), Division.KUFI, d))
-        assertEquals(6235, Quran.convert(ctx, 6213, d, Division.KUFI))
     }
 
     @Test fun husaryUsesTheRightSource() {
-        val d = Division.KUFI
         val r = Reciter.HUSARY
-        fun u(s: Int, a: Int) = r.url(d.start(s - 1) + a - 1)
+        fun u(s: Int, a: Int) = r.url(Division.KUFI.start(s - 1) + a - 1)
         assertTrue(r.basmalaUrl().endsWith("/01.zip/001001.mp3"))
         assertTrue(u(2, 141).endsWith("/01.zip/002141.mp3"))
         assertTrue(u(2, 142).endsWith("/02.zip/002142.mp3"))
-        assertTrue(u(114, 5).endsWith("/30.zip/114005.mp3"))
-        // الأحقاف 15: ملفها برواية حفص، فتُقتطع من التسجيل الكامل
-        assertTrue(u(46, 15).endsWith("/r3/046.mp3#3647920-4451360/11254242"))
-        assertEquals(37, HusaryWarsh.REPLACED.size)
-        for ((k, cut) in HusaryWarsh.REPLACED) {
-            assertTrue("$k", k % 1000 in 1..d.start(k / 1000).let { it - d.start(k / 1000 - 1) })
-            assertTrue("$k", cut.last - cut.first in 4000..110000)
-            assertTrue(u(k / 1000, k % 1000).contains("/r3/%03d.mp3#".format(k / 1000)))
-        }
+        assertTrue(u(114, 6).endsWith("/30.zip/114006.mp3"))
     }
 
     @Test fun changingReciterKeepsThePlace() {
-        prefs.quranPos = Division.KUFI.start(17) // الكهف
+        prefs.passage = Passages.get(ctx).first(104) // الفيل
         prefs.reciter = Reciter.ABDULBASIT
         val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val q = QuranPlayer(ctx, prefs, { u, f -> urls += u; f.writeText("x") })
+        val q = fakePlayer(urls)
         assertNull(q.update(true))
-        repeat(100) { if (prefs.quranDivision != Division.MADANI) settle() }
+        repeat(100) { if (Quran.loaded(Riwaya.WARSH, Division.MADANI) == null) settle() }
+        settle()
         val v = q.update(true)!!
-        assertEquals("سورة الكهف", v.title)
+        assertEquals("سورة الفيل", v.title)
         assertTrue(v.source, v.source.startsWith("البسملة  •  ورش  •  عبد الباسط"))
         settle()
         assertTrue(urls[0], urls[0].endsWith("/Abdul_Basit_Murattal_64kbps/001001.mp3"))
-        assertTrue(urls[1], urls[1].endsWith("/warsh/warsh_Abdul_Basit_128kbps/018001.mp3"))
+        assertTrue(urls[1], urls[1].endsWith("/warsh/warsh_Abdul_Basit_128kbps/105001.mp3"))
         q.close()
     }
 
@@ -391,13 +428,13 @@ class BoardTest {
         prefs.soundMode = Prefs.SOUND_OFF
         PRAYERS.forEach { prefs.setIqama(it, 0) } // حتى لا يصادف وقت إقامة
         Quran.load(ctx, Riwaya.WARSH, Division.KUFI)
-        prefs.quranPos = 20
+        prefs.passage = 20
         QuranPlayer.trialUntil = System.currentTimeMillis() + QuranPlayer.TRIAL_MS
         val a = Robolectric.buildActivity(MainActivity::class.java).setup()
-        prefs.quranPos = 25
+        prefs.passage = 25
         a.pause()
         assertEquals(0L, QuranPlayer.trialUntil)
-        if (BoardState.at(System.currentTimeMillis(), prefs, repo).phase == Phase.WAITING) assertEquals(20, prefs.quranPos)
+        if (BoardState.at(System.currentTimeMillis(), prefs, repo).phase == Phase.WAITING) assertEquals(20, prefs.passage)
         a.destroy()
     }
 

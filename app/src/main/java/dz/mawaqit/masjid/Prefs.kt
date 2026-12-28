@@ -65,15 +65,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("quranMinutes", 0)
         set(v) = sp.edit().putInt("quranMinutes", v).apply()
 
-    /** تقسيم المقاطع الذي يخص [quranPos]. */
-    var quranDivision: Division
-        get() = stored("quranDivision", Division.KUFI)
-        set(v) = sp.edit().putString("quranDivision", v.name).apply()
-
-    /** المقطع الذي وصل إليه العرض. */
-    var quranPos: Int
-        get() = sp.getInt("quranPos", 0).coerceIn(0, quranDivision.size - 1)
-        set(v) = sp.edit().putInt("quranPos", v).apply()
+    /** المقطع التالي من [Passages]. */
+    var passage: Int
+        get() = sp.getInt("passage", 0)
+        set(v) = sp.edit().putInt("passage", v).apply()
 
     private inline fun <reified T : Enum<T>> stored(key: String, default: T): T =
         enumValues<T>().find { it.name == sp.getString(key, null) } ?: default

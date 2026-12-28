@@ -117,7 +117,9 @@ class SettingsActivity : Activity() {
         stepper("تظهر بعد الإقامة بـ (دقيقة)، و0 للإيقاف", 0..30, false, prefs.adhkarAfter) { prefs.adhkarAfter = it }
 
         section("آيات قرآنية بين العصر والمغرب")
+        text("مقاطع مختارة من كل سورة، فُحص نصها وتلاوتها آليًا آية آية.", 14f, Color.WHITE)
         toggle("عرض الآيات", prefs.quranOn) { prefs.quranOn = it }
+        val passages = Passages.get(this)
         val silent = Riwaya.entries
         choice("اختر الرواية والقارئ", silent.map { "رواية ${it.label} - دون صوت" } +
             Reciter.entries.map { "رواية ${it.riwaya.label} - ${it.label}" },
@@ -125,12 +127,13 @@ class SettingsActivity : Activity() {
             prefs.reciter = Reciter.entries.getOrNull(it - silent.size)
             if (it < silent.size) prefs.riwaya = silent[it]
         }
-        choice("ابدأ من سورة", Quran.SURAHS.mapIndexed { i, n -> "${i + 1} - سورة $n" }, prefs.quranDivision.surah(prefs.quranPos)) {
-            prefs.quranPos = prefs.quranDivision.start(it)
+        choice("ابدأ من سورة", Quran.SURAHS.mapIndexed { i, n -> "${i + 1} - سورة $n" }, 
+            passages.all[prefs.passage.coerceIn(passages.all.indices)].surah) {
+            prefs.passage = passages.first(it)
         }
         stepper("المدة (دقيقة)، و0 حتى قرب المغرب", 0..180, false, prefs.quranMinutes, 10) { prefs.quranMinutes = it }
         list.addView(Button(this).apply {
-            text = "تجربة التلاوة الآن (دقيقتان)"
+            text = "تجربة التلاوة الآن (نحو دقيقتين)"
             textSize = 16f
             style(this)
             setOnClickListener {
