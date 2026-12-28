@@ -50,10 +50,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("quranOn", true)
         set(v) = sp.edit().putBoolean("quranOn", v).apply()
 
-    /** null لعرض الآيات دون صوت. */
+    /** null لعرض الآيات دون صوت. الافتراضي عبد الباسط، إلا لمن اختار «دون صوت» قبل 1.9.1 (حُفظت الرواية وحدها). */
     var reciter: Reciter?
-        get() = Reciter.entries.find { it.name == sp.getString("reciter", null) }
-        set(v) = sp.edit().putString("reciter", v?.name).apply()
+        get() = sp.getString("reciter", null).let { name ->
+            if (name == null && !sp.contains("riwaya")) Reciter.ABDULBASIT else Reciter.entries.find { it.name == name }
+        }
+        set(v) = sp.edit().putString("reciter", v?.name ?: "").apply()
 
     /** رواية النص: رواية القارئ، أو المختارة للعرض دون صوت (الافتراضي ورش لأنها رواية أهل الجزائر). */
     var riwaya: Riwaya

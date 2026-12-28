@@ -45,6 +45,21 @@ class BoardTest {
         File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test
+    fun abdulBasitIsTheDefaultReciter() {
+        val context = RuntimeEnvironment.getApplication()
+        val sp = context.getSharedPreferences("mawaqit", 0)
+        val prefs = Prefs(context)
+        assertEquals(Reciter.ABDULBASIT, prefs.reciter)
+        prefs.riwaya = Riwaya.HAFS // اختيار «دون صوت» في الإصدارات السابقة
+        assertEquals(null, prefs.reciter)
+        prefs.reciter = Reciter.MINSHAWI
+        assertEquals(Reciter.MINSHAWI, prefs.reciter)
+        prefs.reciter = null
+        sp.edit().remove("riwaya").commit()
+        assertEquals(null, prefs.reciter)
+    }
+
     @Test fun matchesPhoto() {
         val s = at(27, 13, 39, 49)
         assertEquals("الأحد", s.weekday)
@@ -411,7 +426,7 @@ class BoardTest {
         prefs.reciter = Reciter.ABDULBASIT
         val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
         val q = fakePlayer(urls)
-        assertNull(q.update(true))
+        q.update(true) // يبدأ تحميل النص إن لم يحمّله اختبار سابق
         repeat(100) { if (Quran.loaded(Riwaya.WARSH, Division.MADANI) == null) settle() }
         settle()
         val v = q.update(true)!!
