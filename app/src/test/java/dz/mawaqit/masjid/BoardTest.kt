@@ -24,6 +24,7 @@ class BoardTest {
     private val bouandas = Wilaya(19, "سطيف", 36.50, 5.10)
 
     @Before fun setUp() {
+        AdhanPopup.visibleScreens = 0
         ctx = RuntimeEnvironment.getApplication()
         prefs = Prefs(ctx)
         prefs.wilayaId = 19
@@ -143,6 +144,94 @@ class BoardTest {
         i.putExtra("at", System.currentTimeMillis() - 3600_000)
         AdhanReceiver().onReceive(ctx, i)
         assertNull("متأخر", app.nextStartedService)
+    }
+
+    private fun alarm(prayer: Int) = AdhanReceiver().onReceive(ctx, android.content.Intent(AdhanReceiver.ACTION)
+        .putExtra("prayer", prayer).putExtra("at", System.currentTimeMillis()))
+
+    @Test fun boardPopsUpAtAdhanOnTvOnly() {
+        prefs.configured = true
+        prefs.soundMode = Prefs.SOUND_OFF
+        val app = shadowOf(ctx as android.app.Application)
+        AdhanPopup.visibleScreens = 0
+        alarm(ASR)
+        assertNull("معطّل", app.nextStartedActivity)
+        prefs.popup = true
+        AdhanScheduler.schedule(ctx)
+        assertEquals("المنبه مطلوب ولو بدون صوت", if (BuildConfig.TV) 1 else 0,
+            shadowOf(ctx.getSystemService(android.app.AlarmManager::class.java)).scheduledAlarms.size)
+        alarm(ASR)
+        val i = app.nextStartedActivity
+        assertEquals(BuildConfig.TV, i != null)
+        if (i == null) return
+        assertTrue(i.getBooleanExtra(AdhanPopup.EXTRA, false))
+        AdhanPopup.visibleScreens = 1
+        alarm(ASR)
+        assertNull("اللوحة مفتوحة أصلًا", app.nextStartedActivity)
+        AdhanPopup.visibleScreens = 0
+        prefs.setAdhanOn(ASR, false)
+        alarm(ASR)
+        assertNull("أذان العصر معطّل", app.nextStartedActivity)
+        prefs.setAdhanOn(ASR, true)
+        shadowOf(ctx.getSystemService(android.os.PowerManager::class.java)).turnScreenOn(false)
+        alarm(ASR)
+        assertNull("التلفاز مطفأ", app.nextStartedActivity)
+    }
+
+    private fun popup() = Robolectric.buildActivity(MainActivity::class.java,
+        android.content.Intent().putExtra(AdhanPopup.EXTRA, true)).setup().watch()
+
+    private var hidden = false
+    private fun org.robolectric.android.controller.ActivityController<MainActivity>.watch() = also { hidden = false; it.get().hide = { hidden = true } }
+
+    private fun idle(seconds: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
+
+
+    @Test fun popupLeavesWhenAdhanEnds() {
+        prefs.configured = true
+        val f = prefs.voice.regular.target(ctx).apply { writeBytes(byteArrayOf(1)) }
+        val fajr = prefs.voice.of(FAJR).target(ctx).apply { writeBytes(byteArrayOf(1)) }
+        org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(org.robolectric.shadows.util.DataSource.toDataSource(f.path),
+            org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(257_000, 0))
+        val a = popup()
+        idle(2)
+        assertFalse("ينتظر بدء الأذان", hidden)
+        val c = Robolectric.buildService(AdhanService::class.java, android.content.Intent().putExtra("prayer", ASR))
+            .create().startCommand(0, 1)
+        idle(250)
+        assertFalse("الأذان لم ينته", hidden)
+        c.destroy()
+        idle(2)
+        assertTrue(hidden)
+        a.pause().stop().destroy()
+        f.delete(); fajr.delete()
+    }
+
+    @Test fun silentPopupLeavesAfterFourMinutes() {
+        prefs.configured = true
+        prefs.soundMode = Prefs.SOUND_OFF
+        val a = popup()
+        idle(200)
+        assertFalse(hidden)
+        idle(45)
+        assertTrue(hidden)
+        a.pause().stop().destroy()
+    }
+
+    @Test fun boardOpenedByUserStays() {
+        prefs.configured = true
+        prefs.soundMode = Prefs.SOUND_OFF
+        val opened = Robolectric.buildActivity(MainActivity::class.java).setup().watch()
+        idle(300)
+        assertFalse(hidden)
+        assertEquals(1, AdhanPopup.visibleScreens)
+        opened.pause().stop().destroy()
+        val left = popup()
+        left.userLeaving()
+        idle(300)
+        assertFalse("تولّى المستخدم التحكم", hidden)
+        left.pause().stop().destroy()
+        assertEquals(0, AdhanPopup.visibleScreens)
     }
 
     @Test fun serviceShowsNotificationAndStops() {

@@ -107,6 +107,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autostart", false)
         set(v) = sp.edit().putBoolean("autostart", v).apply()
 
+    /** نسخة التلفاز فقط: ظهور اللوحة تلقائيًا وقت الأذان. */
+    var popup: Boolean
+        get() = sp.getBoolean("popup", false)
+        set(v) = sp.edit().putBoolean("popup", v).apply()
+
+    /** تظهر اللوحة ولو كان الأذان بدون صوت، إلا إذا عُطّل أذان هذه الصلاة. */
+    fun popupFor(p: Int): Boolean = BuildConfig.TV && popup && adhanOn(p)
+
     fun iqama(p: Int): Int = sp.getInt("iqama$p", when (p) {
         FAJR -> 20
         MAGHRIB -> 5

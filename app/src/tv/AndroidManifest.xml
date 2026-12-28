@@ -5,7 +5,7 @@
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <!-- أندرويد 10+ لا يسمح بفتح التطبيق عند الإقلاع دون إذن الظهور فوق التطبيقات -->
+    <!-- أندرويد 10+ لا يسمح بفتح التطبيق عند الإقلاع أو الأذان دون إذن الظهور فوق التطبيقات -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application android:label="مواقيت المسجد TV" tools:replace="android:label" tools:ignore="HardcodedText">

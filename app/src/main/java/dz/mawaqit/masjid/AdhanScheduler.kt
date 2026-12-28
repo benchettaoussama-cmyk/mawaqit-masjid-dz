@@ -8,9 +8,9 @@ import android.content.Intent
 import android.os.Build
 import java.util.Calendar
 
-/** يضبط منبهًا للأذان القادم حتى يُسمع والتطبيق مغلق. */
+/** يضبط منبهًا للأذان القادم حتى يُسمع، وتظهر اللوحة على التلفاز، والتطبيق مغلق. */
 object AdhanScheduler {
-    /** الصلاة القادمة بعد [now] التي فُعّل صوتها ووقتها، أو null إذا عُطّلت كلها. */
+    /** الصلاة القادمة بعد [now] المفعّلة ووقتها، أو null إذا عُطّلت كلها. */
     fun next(now: Long, repo: TimesRepository, enabled: (Int) -> Boolean): Pair<Int, Long>? {
         val midnight = algeriaCalendar(now).apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -29,7 +29,7 @@ object AdhanScheduler {
     fun schedule(context: Context) {
         val prefs = Prefs(context)
         val am = context.getSystemService(AlarmManager::class.java)
-        val next = if (prefs.configured) next(System.currentTimeMillis(), TimesRepository(prefs), prefs::soundFor) else null
+        val next = if (prefs.configured) next(System.currentTimeMillis(), TimesRepository(prefs)) { prefs.soundFor(it) || prefs.popupFor(it) } else null
         val at = next?.second ?: 0
         val pi = PendingIntent.getBroadcast(context, 1,
             Intent(context, AdhanReceiver::class.java).setAction(AdhanReceiver.ACTION)
@@ -48,7 +48,11 @@ class AdhanReceiver : BroadcastReceiver() {
             ACTION -> {
                 val at = intent.getLongExtra("at", 0)
                 // منبه تأخر كثيرًا (الجهاز كان مطفأ) لا يؤذَّن له
-                if (System.currentTimeMillis() - at in 0..LATE) AdhanService.adhan(context, intent.getIntExtra("prayer", DHUHR), at)
+                if (System.currentTimeMillis() - at in 0..LATE) {
+                    val prayer = intent.getIntExtra("prayer", DHUHR)
+                    AdhanService.adhan(context, prayer, at)
+                    AdhanPopup.show(context, prayer)
+                }
             }
             Intent.ACTION_BOOT_COMPLETED -> if (BuildConfig.TV && Prefs(context).autoStart)
                 context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

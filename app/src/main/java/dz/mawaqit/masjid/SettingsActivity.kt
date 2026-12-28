@@ -191,6 +191,10 @@ class SettingsActivity : Activity() {
             prefs.autoStart = it
             if (it) askOverlay()
         }
+        if (BuildConfig.TV) toggle("ظهور اللوحة تلقائيًا عند الأذان ثم العودة إلى ما كان معروضًا", prefs.popup) {
+            prefs.popup = it
+            if (it) askOverlay()
+        }
 
         list.addView(Button(this).apply {
             style(this)
@@ -198,6 +202,16 @@ class SettingsActivity : Activity() {
             textSize = 18f
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, dp(60)).apply { topMargin = dp(20) })
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AdhanPopup.visibleScreens++
+    }
+
+    override fun onStop() {
+        AdhanPopup.visibleScreens--
+        super.onStop()
     }
 
     override fun onPause() {
@@ -265,7 +279,7 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** أندرويد 10+ يشترط إذن الظهور فوق التطبيقات لفتح التطبيق عند الإقلاع. */
+    /** أندرويد 10+ يشترط إذن الظهور فوق التطبيقات لفتح التطبيق عند الإقلاع أو الأذان. */
     private fun askOverlay() {
         if (Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(this)) return
         val opened = runCatching {

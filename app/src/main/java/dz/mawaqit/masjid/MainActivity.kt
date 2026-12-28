@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -43,6 +44,7 @@ class MainActivity : Activity() {
                 } else if (s.phase == Phase.PRAYING && !AdhanService.playing) AdhanService.beep()
             }
             lastPhase = s.phase
+            checkPopup()
             sync(now)
             handler.postDelayed(this, 1000 - System.currentTimeMillis() % 1000)
         }
@@ -61,6 +63,28 @@ class MainActivity : Activity() {
         setContentView(board)
         if (BuildConfig.TV) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         if (!prefs.configured && savedInstanceState == null) openSettings()
+        if (savedInstanceState == null) startPopup(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        startPopup(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AdhanPopup.visibleScreens++
+    }
+
+    override fun onStop() {
+        AdhanPopup.visibleScreens--
+        super.onStop()
+    }
+
+    /** إذا غادر المستخدم اللوحة بنفسه أو فتح الإعدادات فلا نخفيها بعد ذلك. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        cancelPopup()
     }
 
     override fun onResume() {
@@ -95,10 +119,39 @@ class MainActivity : Activity() {
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
+    /** وقت إخفاء اللوحة التي ظهرت تلقائيًا للأذان، و0 إذا فتحها المستخدم. */
+    private var popupUntil = 0L
+    private var adhanHeard = false
+
+    /** يعود التطبيق الذي كان معروضًا قبل الأذان. */
+    internal var hide: () -> Unit = { if (!moveTaskToBack(true)) finish() }
+
+    private fun startPopup(intent: Intent) {
+        if (!intent.getBooleanExtra(AdhanPopup.EXTRA, false) || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        popupUntil = SystemClock.elapsedRealtime() + AdhanPopup.STAY_MS
+        adhanHeard = false
+        @Suppress("DEPRECATION") window.addFlags(OVER_SCREENSAVER)
+    }
+
+    private fun cancelPopup() {
+        popupUntil = 0
+        @Suppress("DEPRECATION") window.clearFlags(OVER_SCREENSAVER)
+    }
+
+    /** ينتهي الظهور بانتهاء الأذان الكامل، وإلا فبعد [AdhanPopup.STAY_MS]. */
+    private fun checkPopup() {
+        if (popupUntil == 0L) return
+        if (AdhanService.playing) { adhanHeard = true; return }
+        val adhanEnded = adhanHeard && prefs.soundMode == Prefs.SOUND_ADHAN && prefs.voice.ready(this)
+        if (!adhanEnded && SystemClock.elapsedRealtime() < popupUntil) return
+        cancelPopup()
+        hide()
+    }
+
     /** زر OK أو القائمة في جهاز التحكم يفتح الإعدادات. */
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = when (keyCode) {
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> { if (!stopSound()) openSettings(); true }
-        else -> super.onKeyUp(keyCode, event)
+        else -> { if (keyCode == KeyEvent.KEYCODE_BACK) cancelPopup(); super.onKeyUp(keyCode, event) }
     }
 
     /** يوقف الأذان أو التلاوة؛ false إذا لم يكن هناك صوت. */
@@ -151,10 +204,17 @@ class MainActivity : Activity() {
 
     /** أندرويد 13+: الإذن مطلوب ليظهر إشعار الأذان وزر إيقافه. */
     private fun askNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 && prefs.configured && prefs.soundMode != Prefs.SOUND_OFF && !asked &&
+        if (Build.VERSION.SDK_INT >= 33 && popupUntil == 0L && prefs.configured && prefs.soundMode != Prefs.SOUND_OFF && !asked &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             asked = true
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+    }
+
+    private companion object {
+        /** تظهر اللوحة ولو كانت شاشة التوقف تعمل. */
+        @Suppress("DEPRECATION")
+        const val OVER_SCREENSAVER = WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
     }
 }
