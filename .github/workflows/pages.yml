@@ -1,25 +1,25 @@
 name: Pages
-# ينشر نسخة الآيفون والمتصفح على GitHub Pages
+# يبني نسخة الآيفون والمتصفح ويحدّث بها فرع gh-pages الذي ينشره GitHub Pages
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 concurrency:
   group: pages
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - run: python3 web/build.py
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-      - id: deploy
-        uses: actions/deploy-pages@v4
+      - run: |
+          python3 web/build.py
+          touch site/.nojekyll
+          git fetch --depth=1 origin gh-pages
+          git --work-tree=site add -Af .
+          tree=$(git write-tree)
+          if [ "$tree" = "$(git rev-parse FETCH_HEAD^{tree})" ]; then echo "لا تغيير"; exit 0; fi
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git push origin "$(git commit-tree "$tree" -p FETCH_HEAD -m "تحديث من $GITHUB_SHA"):refs/heads/gh-pages"
