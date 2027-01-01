@@ -77,6 +77,10 @@ object Ornaments {
             Pattern.GIRIH -> girih(strong, faint, fw, fh, 74f * u)
             Pattern.MUQARNAS -> muqarnas(strong, faint, fw, fh, 66f * u)
             Pattern.ARABESQUE -> arabesque(strong, faint, fw, fh, 92f * u)
+            Pattern.DOME -> dome(strong, faint, fw, fh)
+            Pattern.MASHRABIYA -> mashrabiya(strong, faint, fw, fh, 46f * u)
+            Pattern.SKYLINE -> Unit
+            Pattern.LANTERNS -> khatamTiles(faint, faint, fw, fh, 80f * u)
         }
         val boost = if (colors.light) 1.9f else 1f
         p.strokeWidth = 1.8f * u
@@ -88,7 +92,12 @@ object Ornaments {
 
         // شمستان نصفيتان على الجانبين
         p.color = alpha(colors.accent, (66 * boost).toInt())
-        for (x in floatArrayOf(0f, fw)) medallion(c, p, pattern, x, fh * .36f, 330f * u, u)
+        when (pattern) {
+            Pattern.SKYLINE -> skyline(c, fw, fh, u, colors)
+            Pattern.LANTERNS -> lanterns(c, fw, fh, u, colors)
+            Pattern.DOME -> Unit
+            else -> for (x in floatArrayOf(0f, fw)) medallion(c, p, pattern, x, fh * .36f, 330f * u, u)
+        }
 
         if (!colors.light) {
             p.style = Paint.Style.FILL
@@ -229,6 +238,142 @@ object Ornaments {
                 leaf(b, ox + r * .3f * s * d, oy + r * .72f * d, r * .36f, if (s * d > 0) 2.2 else PI - 2.2)
             }
             for (k in 0 until 5) leaf(b, x, y - r, r * .26f, -PI / 2 + k * 2 * PI / 5)
+        }
+    }
+
+    /** باطن قبة: طبقات من البتلات المدببة تتسع من المركز. */
+    private fun dome(a: Path, b: Path, w: Float, h: Float) {
+        val x = w / 2
+        val y = h * .36f
+        val n = 32
+        var r = min(w, h) * .09f
+        star(a, x, y, r, 16, .72f)
+        var ring = 0
+        while (r < maxOf(w, h) * .8f) {
+            val next = r * 1.34f
+            for (i in 0 until n) {
+                val t0 = (i + ring % 2 * .5) * 2 * PI / n
+                val t1 = t0 + 2 * PI / n
+                val m = (t0 + t1) / 2
+                fun px(d: Float, t: Double) = x + d * cos(t).toFloat()
+                fun py(d: Float, t: Double) = y + d * sin(t).toFloat()
+                for ((path, k) in listOf(a to 1f, b to .6f)) {
+                    val s0 = m + (t0 - m) * k
+                    val s1 = m + (t1 - m) * k
+                    val tip = r + (next - r) * 1.15f * k
+                    path.moveTo(px(r, s0), py(r, s0))
+                    path.quadTo(px(r + (tip - r) * .75f, s0), py(r + (tip - r) * .75f, s0), px(tip, m), py(tip, m))
+                    path.quadTo(px(r + (tip - r) * .75f, s1), py(r + (tip - r) * .75f, s1), px(r, s1), py(r, s1))
+                }
+            }
+            r = next
+            ring++
+        }
+    }
+
+    /** شبكة من الخرط: كرات تصلها قضبان. */
+    private fun mashrabiya(a: Path, b: Path, w: Float, h: Float, r: Float) {
+        for (i in 0..ceil(w / r / 2).toInt()) for (j in 0..ceil(h / r / 2).toInt()) {
+            val x = i * 2 * r
+            val y = j * 2 * r
+            a.addCircle(x, y, r * .42f, Path.Direction.CW)
+            b.addCircle(x, y, r * .22f, Path.Direction.CW)
+            b.addCircle(x + r, y + r, r * .3f, Path.Direction.CW)
+            for ((dx, dy) in listOf(1f to 0f, 0f to 1f)) {
+                // قضيب منتفخ الوسط
+                a.moveTo(x + dx * r * .42f, y + dy * r * .42f)
+                a.quadTo(x + dx * r + dy * r * .24f, y + dy * r + dx * r * .24f, x + dx * r * 1.58f, y + dy * r * 1.58f)
+                a.quadTo(x + dx * r - dy * r * .24f, y + dy * r - dx * r * .24f, x + dx * r * .42f, y + dy * r * .42f)
+            }
+        }
+    }
+
+    private fun crescent(x: Float, y: Float, r: Float) = Path().apply {
+        addCircle(x, y, r, Path.Direction.CW)
+        op(Path().apply { addCircle(x + r * .42f, y - r * .12f, r * .82f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+    }
+
+    /** مئذنة مربعة على الطراز المغاربي: برج وشرفة وجوسق وقبة صغيرة. */
+    private fun minaret(p: Path, x: Float, base: Float, top: Float, w: Float) {
+        val h = base - top
+        p.addRect(x - w / 2, top + h * .3f, x + w / 2, base, Path.Direction.CW)
+        p.addRect(x - w * .6f, top + h * .28f, x + w * .6f, top + h * .31f, Path.Direction.CW)
+        p.addRect(x - w * .28f, top + h * .14f, x + w * .28f, top + h * .3f, Path.Direction.CW)
+        p.addPath(domeShape(x, top + h * .145f, w * .33f))
+        p.addRect(x - w * .03f, top, x + w * .03f, top + h * .1f, Path.Direction.CW)
+    }
+
+    private fun domeShape(x: Float, base: Float, r: Float) = Path().apply {
+        moveTo(x - r, base)
+        cubicTo(x - r * 1.25f, base - r * .75f, x - r * .45f, base - r * 1.05f, x, base - r * 1.5f)
+        cubicTo(x + r * .45f, base - r * 1.05f, x + r * 1.25f, base - r * .75f, x + r, base)
+        close()
+    }
+
+    private fun skyline(c: Canvas, w: Float, h: Float, u: Float, colors: Palette) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val random = java.util.Random(7)
+        repeat(130) {
+            p.color = alpha(colors.accent, 50 + random.nextInt(120))
+            c.drawCircle(random.nextFloat() * w, random.nextFloat() * h * .62f, (1 + random.nextFloat() * 2.2f) * u, p)
+        }
+        val mx = if (w > h) w * .9f else w * .84f
+        val my = h * if (w > h) .115f else .06f
+        p.shader = RadialGradient(mx, my, 190f * u, alpha(colors.accent, 90), alpha(colors.accent, 0), Shader.TileMode.CLAMP)
+        c.drawCircle(mx, my, 190f * u, p)
+        p.shader = null
+        p.color = alpha(colors.title, 235)
+        c.drawPath(crescent(mx, my, 52f * u), p)
+
+        val ground = h * .97f
+        fun layer(color: Int, build: Path.() -> Unit) {
+            p.color = color
+            c.drawPath(Path().apply { addRect(0f, ground, w, h, Path.Direction.CW); build() }, p)
+        }
+        val dark = if (colors.light) colors.accent else colors.edge
+        layer(alpha(mix(dark, colors.accent, if (colors.light) 0f else .34f), if (colors.light) 60 else 235)) {
+            for ((x, r) in listOf(.2f to 150f, .36f to 110f, .64f to 110f, .8f to 150f)) {
+                addRect(w * x - r * u, h * .62f, w * x + r * u, h, Path.Direction.CW)
+                addPath(domeShape(w * x, h * .625f, r * u))
+            }
+            for ((x, t) in listOf(.12f to .2f, .28f to .26f, .72f to .26f, .88f to .24f)) minaret(this, w * x, h, h * t, 62f * u)
+        }
+        layer(alpha(mix(dark, colors.accent, if (colors.light) 0f else .2f), if (colors.light) 85 else 255)) {
+            addRect(w * .5f - 330 * u, h * .6f, w * .5f + 330 * u, h, Path.Direction.CW)
+            addPath(domeShape(w * .5f, h * .605f, 290f * u))
+            for (x in floatArrayOf(.035f, .965f)) minaret(this, w * x, h, h * .14f, 84f * u)
+        }
+    }
+
+    private fun lanterns(c: Canvas, w: Float, h: Float, u: Float, colors: Palette) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
+        val wide = w > h
+        val spots = if (wide) listOf(.085f to .06f, .15f to .02f, .29f to .15f, .71f to .15f, .85f to .02f, .915f to .06f, .972f to .24f)
+            else listOf(.05f to .2f, .17f to .03f, .83f to .03f, .95f to .2f)
+        for ((fx, fy) in spots) {
+            val x = w * fx
+            val y = h * fy
+            val r = (if (wide) 40f else 36f) * u
+            p.style = Paint.Style.FILL
+            p.shader = RadialGradient(x, y + r * 2.1f, r * 3.6f, alpha(colors.accent, 90), alpha(colors.accent, 0), Shader.TileMode.CLAMP)
+            c.drawCircle(x, y + r * 2.1f, r * 3.6f, p)
+            p.shader = null
+            val body = Path().apply {
+                moveTo(x - r * .55f, y + r * .95f); lineTo(x + r * .55f, y + r * .95f)
+                lineTo(x + r, y + r * 1.9f); lineTo(x + r * .55f, y + r * 3.1f)
+                lineTo(x - r * .55f, y + r * 3.1f); lineTo(x - r, y + r * 1.9f); close()
+            }
+            p.color = alpha(colors.accent, 80)
+            c.drawPath(body, p)
+            p.color = alpha(colors.accent, 220)
+            c.drawPath(domeShape(x, y + r * .95f, r * .55f), p)
+            c.drawRect(x - r * .62f, y + r * 3.1f, x + r * .62f, y + r * 3.35f, p)
+            c.drawPath(Path().apply { star(this, x, y + r * 1.95f, r * .42f) }, p)
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 3f * u
+            c.drawPath(body, p)
+            c.drawLine(x, 0f, x, y + r * .2f, p)
+            c.drawLine(x - r, y + r * 1.9f, x + r, y + r * 1.9f, p)
         }
     }
 

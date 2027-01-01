@@ -556,6 +556,27 @@ class BoardTest {
         if (p == Palette.LAPIS) save(v, 1920, 1080, "zellij-dua")
     }
 
+    @Test fun adhanScene() {
+        assertTrue(at(27, 15, 13, 20).adhanScene)
+        assertEquals("العصر", at(27, 15, 13, 20).adhanFor)
+        assertFalse(at(27, 15, 20).adhanScene)
+        save(BoardView(ctx).apply { state = at(27, 15, 13, 20) }, 1080, 1920, "adhan-portrait")
+        for (p in Palette.entries)
+            save(BoardView(ctx).apply { setTheme(p, Pattern.KHATAM); state = at(27, 15, 13, 20) }, 1920, 1080, "adhan-$p")
+        for ((n, p) in AdhanPhotos.ALL.withIndex()) {
+            val v = BoardView(ctx).apply { state = at(27, 15, 13, 20); photos = AdhanPhotos(resources, listOf(p)) { } }
+            save(v, 1920, 1080, "photo$n") // الأول يبدأ التحميل
+            var tries = 0
+            while (v.photos.photo == null && tries++ < 100) { Thread.sleep(30); shadowOf(android.os.Looper.getMainLooper()).idle() }
+            assertEquals(p.place, p, v.photos.photo)
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+            save(v, 1920, 1080, "photo$n")
+            save(v, 1080, 1920, "photo$n-portrait")
+        }
+        prefs.photos = false
+        assertFalse(at(27, 15, 13, 20).adhanScene)
+    }
+
     @Test fun setifMosques() {
         val m = Mosques.forWilaya(ctx, 19)
         assertTrue(m.size > 100)

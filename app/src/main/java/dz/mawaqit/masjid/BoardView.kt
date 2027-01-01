@@ -27,6 +27,7 @@ class BoardView(context: Context) : View(context) {
     fun setTheme(palette: Palette, pattern: Pattern) {
         if (palette == th && pattern == this.pattern) return
         th = palette
+        skyline = null
         this.pattern = pattern
         frame = Ornaments.frame(pattern)
         onSizeChanged(width, height, width, height)
@@ -71,6 +72,7 @@ class BoardView(context: Context) : View(context) {
         r.set(0f, 0f, width.toFloat(), height.toFloat())
         background?.let { canvas.drawBitmap(it, null, r, BITMAP_PAINT) }
         val s = state ?: return
+        if (s.adhanScene) photoBackground(canvas) else { photos.clear(); skyline = null }
         val portrait = height > width
         val dw = if (portrait) 1080f else 1920f
         val dh = if (portrait) 1920f else 1080f
@@ -81,17 +83,72 @@ class BoardView(context: Context) : View(context) {
         canvas.save()
         canvas.translate(dx, dy)
         canvas.scale(scale, scale)
-        if (frame != null) {
+        if (frame != null && !s.adhanScene) {
             // خلف السطور المكتوبة على البلاط مباشرة
             val side = dx / scale + 1
             if (portrait) { veil(canvas, 45f, 215f, side, dw); veil(canvas, 1690f, 1920f, side, dw) }
             else { veil(canvas, 0f, 148f, side, dw); veil(canvas, 1000f, 1084f, side, dw) }
         }
-        if (portrait) drawPortrait(canvas, s) else drawLandscape(canvas, s)
+        if (s.adhanScene) adhan(canvas, s, dw, dh)
+        else if (portrait) drawPortrait(canvas, s) else drawLandscape(canvas, s)
         canvas.restore()
         val sy = if (portrait) 1810f else 1042f
         statusArea.set(dx + (dw / 2 - 480) * scale, dy + (sy - 45) * scale, dx + (dw / 2 + 480) * scale, dy + (sy + 45) * scale)
         gear.set(dx, dy, dx + 150 * scale, dy + 150 * scale)
+    }
+
+    // ---------- مشهد الأذان ----------
+
+    internal var photos = AdhanPhotos(resources) { invalidate() }
+    private val photoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var shade: Shader? = null
+    private var shadeHeight = 0
+
+    /** قباب ومآذن مرسومة، تظهر ما لم توجد صورة. */
+    private var skyline: Bitmap? = null
+
+    private fun photoBackground(c: Canvas) {
+        if (photos.photo == null) {
+            val b = skyline?.takeIf { it.width.toLong() * height == it.height.toLong() * width }
+                ?: Ornaments.background(width, height, th, Pattern.SKYLINE).also { skyline = it }
+            c.drawBitmap(b, null, r, BITMAP_PAINT)
+        } else skyline = null
+        photos.frame(width.toFloat(), height.toFloat()) { b, m, a ->
+            photoPaint.alpha = a
+            c.drawBitmap(b, m, photoPaint)
+        }
+        if (photos.photo == null) return
+        // تعتيم أعلى الصورة وأسفلها حتى تُقرأ الكتابة
+        if (shade == null || shadeHeight != height) {
+            shadeHeight = height
+            shade = LinearGradient(0f, 0f, 0f, height.toFloat(),
+                intArrayOf(alpha(Color.BLACK, 170), alpha(Color.BLACK, 20), alpha(Color.BLACK, 20), alpha(Color.BLACK, 215)),
+                floatArrayOf(0f, .2f, .5f, .8f), Shader.TileMode.CLAMP)
+        }
+        fill.color = Color.BLACK
+        fill.shader = shade
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        fill.shader = null
+        if (isAttachedToWindow) postInvalidateDelayed(40)
+    }
+
+    private fun adhan(c: Canvas, s: BoardState, w: Float, h: Float) {
+        val wide = w > h
+        val photo = photos.photo
+        val title = if (photo == null) th.title else GOLD_LIGHT
+        val plain = if (photo == null) th.text else Color.WHITE
+        val cx = w / 2
+        label(c, s.title, cx, if (wide) 74f else 235f, if (wide) 60f else 54f, title, if (wide) 1300f else 860f, kufi)
+        val y = if (wide) 750f else 1400f
+        label(c, if (s.adhanFor.isEmpty()) "الأذان" else "حان الآن وقت أذان ${s.adhanFor}", cx, y, if (wide) 104f else 80f, title, w - 120, kufi)
+        divider(c, cx, y + 92, if (wide) 330f else 280f)
+        label(c, s.clock, cx, y + 180, if (wide) 108f else 100f, plain, 700f)
+        if (s.phase == Phase.IQAMA) label(c, "الإقامة بعد ${s.panelValue}", if (wide) 1560f else cx, if (wide) y + 180 else y + 275, 54f, title, 560f, kufi)
+        label(c, s.status, cx, if (wide) 1042f else 1810f, 32f, plain, if (wide) 800f else 1000f)
+        label(c, SIGNATURE, if (wide) 230f else cx, if (wide) 1042f else 1872f, 34f, title, 340f, kufi)
+        if (photo == null) return
+        label(c, photo.place, if (wide) 1650f else cx, if (wide) 1022f else 1230f, 34f, title, if (wide) 440f else 800f, kufi)
+        label(c, photo.credit, if (wide) 1650f else cx, if (wide) 1056f else 1272f, 20f, plain, if (wide) 440f else 800f)
     }
 
     // ---------- التخطيط ----------

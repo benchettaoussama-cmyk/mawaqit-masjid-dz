@@ -29,6 +29,10 @@ class BoardState(
     val dua: Dua?,
     /** فترة عرض الآيات بين العصر والمغرب. */
     val quranTime: Boolean,
+    /** صور المساجد تملأ الشاشة أثناء الأذان. */
+    val adhanScene: Boolean,
+    /** الصلاة التي يُؤذَّن لها الآن، أو فارغ عند تجربة الصوت. */
+    val adhanFor: String,
 ) {
     /** يملؤها [QuranPlayer] أثناء [quranTime]. */
     var verse: Verse? = null
@@ -36,6 +40,8 @@ class BoardState(
     companion object {
         private const val ADHAN_SECONDS = 60
         private const val PRAYING_SECONDS = 120
+        /** أطول أذان أقل من ستّ دقائق. */
+        private const val ADHAN_LONGEST = 360
         const val DUA_SECONDS = 60
         private const val QUIET_BEFORE_ADHAN = 120
         /** تتوقف التلاوة قبل المغرب بخمس دقائق. */
@@ -153,6 +159,9 @@ class BoardState(
                 iqamaLeft = iqamaLeft,
                 dua = dua,
                 quranTime = quranTime,
+                adhanScene = prefs.photos && (playing || phase == Phase.ADHAN),
+                adhanFor = if (last == null || sec - today.times[last] * 60 >= ADHAN_LONGEST) ""
+                    else if (jumuaNow) "الجمعة" else PRAYER_NAMES[last],
             )
         }
     }

@@ -107,6 +107,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autostart", false)
         set(v) = sp.edit().putBoolean("autostart", v).apply()
 
+    /** صور المساجد أثناء الأذان. */
+    var photos: Boolean
+        get() = sp.getBoolean("photos", true)
+        set(v) = sp.edit().putBoolean("photos", v).apply()
+
     /** نسخة التلفاز فقط: ظهور اللوحة تلقائيًا وقت الأذان. */
     var popup: Boolean
         get() = sp.getBoolean("popup", false)

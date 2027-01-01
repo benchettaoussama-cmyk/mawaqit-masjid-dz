@@ -73,6 +73,8 @@ class SettingsActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
         })
 
+        toggle("مشهد القباب والمآذن أثناء الأذان", prefs.photos) { prefs.photos = it }
+
         section("الولاية")
         choice("اختر الولاية", Wilayas.all.map { it.label }, Wilayas.all.indexOf(prefs.wilaya)) {
             prefs.wilayaId = Wilayas.all[it].id
